@@ -72,7 +72,7 @@ export function PenyediaKonfirmasi({ children }: { children: React.ReactNode }) 
       >
         {opsi && (
           <div
-            className="ruang-kendali rounded"
+            className="rounded"
             // Siku dan garisnya memakai --sian; cukup ditukar untuk membuat versi merahnya.
             style={bahaya ? ({ "--sian": "#ff4d5e" } as React.CSSProperties) : undefined}
           >

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { PenyediaKonfirmasi, useKonfirmasi } from "@/components/Konfirmasi";
 import { api } from "@/lib/api";
+import PilihTema from "@/components/PilihTema";
 
 interface StoredUser {
   name: string;
@@ -76,7 +77,7 @@ function Kerangka({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="ruang-kendali flex min-h-screen">
+    <div className="flex min-h-screen">
       {navOpen && (
         <div
           className="fixed inset-0 z-20 bg-black/30 lg:hidden"
@@ -92,7 +93,7 @@ function Kerangka({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2 border-b border-gray-200 p-4">
           <Image src="/logo.png" alt="" width={32} height={32} className="rounded-full bg-white p-0.5 ring-1 ring-[color:var(--garis)]" />
           <div>
-            <h1 className="judul-hud text-base text-white">E-Manshurin</h1>
+            <h1 className="judul-hud text-base text-gray-900">E-Manshurin</h1>
             <p className="truncate text-xs text-gray-500">{user?.name}</p>
           </div>
         </div>
@@ -111,6 +112,7 @@ function Kerangka({ children }: { children: React.ReactNode }) {
             </Link>
           ))}
         </nav>
+        <PilihTema />
         <button
           onClick={logout}
           className="m-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50"
@@ -133,7 +135,7 @@ function Kerangka({ children }: { children: React.ReactNode }) {
             </svg>
           </button>
           <Image src="/logo.png" alt="" width={28} height={28} className="rounded-full bg-white p-0.5 ring-1 ring-[color:var(--garis)]" />
-          <h1 className="judul-hud text-sm text-white">E-Manshurin</h1>
+          <h1 className="judul-hud text-sm text-gray-900">E-Manshurin</h1>
         </div>
 
         <main className="flex-1 overflow-x-auto p-4 sm:p-6">{children}</main>
