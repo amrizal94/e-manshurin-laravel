@@ -3,11 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Models\Kegiatan;
+use App\Support\Alarm;
 use App\Support\WaGateway;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 
 /**
@@ -47,7 +46,7 @@ class WaHealthcheck extends Command
 
             if (WaGateway::kirim($target, $pesan)) {
                 if (Cache::pull(self::FLAG_MATI)) {
-                    $this->kabari('✅ WA E-Manshurin PULIH (' . Kegiatan::sekarangLokal()->format('d/m H:i') . ').');
+                    Alarm::kirim('✅ WA E-Manshurin PULIH (' . Kegiatan::sekarangLokal()->format('d/m H:i') . ').');
                 }
                 $this->info('Gateway sehat.');
 
@@ -57,7 +56,7 @@ class WaHealthcheck extends Command
 
         // Sekali per insiden: cron jalan tiap jam, alarm tiap jam cuma bikin diabaikan.
         if (! Cache::has(self::FLAG_MATI)) {
-            $this->kabari('🔴 WA E-Manshurin DOWN (' . Kegiatan::sekarangLokal()->format('d/m H:i') . ").\n"
+            Alarm::kirim('🔴 WA E-Manshurin DOWN (' . Kegiatan::sekarangLokal()->format('d/m H:i') . ").\n"
                 . "Izin lewat WA tidak dicatat dan tidak dibalas. Cek dashboard gateway, mungkin perlu scan QR ulang:\n"
                 . config('services.wa.gateway_url') . '/dashboard');
             Cache::put(self::FLAG_MATI, now()->toDateTimeString(), now()->addDay());
@@ -66,30 +65,5 @@ class WaHealthcheck extends Command
         $this->error('Gateway tidak merespons.');
 
         return self::FAILURE;
-    }
-
-    /**
-     * Alarm lewat Telegram — jalur yang tidak ikut mati waktu WA mati.
-     * Tetap masuk log supaya jejaknya ada meski bot belum dikonfigurasi.
-     */
-    private function kabari(string $pesan): void
-    {
-        Log::error($pesan);
-
-        $token = config('services.telegram.bot_token');
-        $chatId = config('services.telegram.chat_id');
-
-        if (! $token || ! $chatId) {
-            return;
-        }
-
-        try {
-            Http::timeout(10)->post("https://api.telegram.org/bot{$token}/sendMessage", [
-                'chat_id' => $chatId,
-                'text' => $pesan,
-            ]);
-        } catch (\Throwable $e) {
-            report($e);
-        }
     }
 }

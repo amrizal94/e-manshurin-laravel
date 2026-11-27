@@ -218,7 +218,9 @@ body {
   border-color: var(--garis);
 }
 
-.gelap .divide-gray-100 > * + * {
+/* Semua anak, bukan "* + *": divide-y Tailwind v4 memberi border-bottom ke tiap anak kecuali yang terakhir,
+   jadi garis di bawah baris pertama tadinya tetap gray-100 (putih) di tema gelap. */
+.gelap .divide-gray-100 > * {
   border-color: var(--garis);
 }
 
@@ -229,6 +231,14 @@ body {
 
 .gelap .bg-amber-50 {
   background-color: rgba(255, 194, 75, 0.12);
+}
+
+.gelap .bg-blue-50 {
+  background-color: rgba(96, 165, 250, 0.12);
+}
+
+.gelap .text-blue-800 {
+  color: #9cc3ff;
 }
 
 .gelap .bg-red-50 {
@@ -267,6 +277,28 @@ body {
 .gelap textarea {
   background-color: rgba(0, 0, 0, 0.3);
   color: #fff;
+}
+
+/* Isian bertanda (sel nilai ragu / galat / dikoreksi di layar cek): selektor isian di atas lebih
+   kuat daripada kelas warna, jadi tanpa ini tandanya hilang di gelap. */
+.gelap input:not([type="checkbox"]):not([type="radio"]).bg-amber-50 {
+  background-color: rgba(255, 194, 75, 0.12);
+}
+
+.gelap input:not([type="checkbox"]):not([type="radio"]).bg-red-50 {
+  background-color: rgba(255, 77, 94, 0.12);
+}
+
+.gelap input:not([type="checkbox"]):not([type="radio"]).text-amber-800 {
+  color: var(--kuning);
+}
+
+.gelap input:not([type="checkbox"]):not([type="radio"]).text-red-700 {
+  color: #ff8a95;
+}
+
+.gelap input:not([type="checkbox"]):not([type="radio"]).text-emerald-700 {
+  color: #5ff0c0;
 }
 
 /* Daftar pilihan digambar sistem, bukan halaman — tanpa ini isinya putih di atas putih. */
@@ -321,8 +353,10 @@ body {
   background-color: rgba(255, 255, 255, 0.12);
 }
 
-/* Yang menempel saat digulir harus ikut gelap, kalau tidak isinya tembus di belakangnya. */
-.gelap .sticky {
+/* Yang menempel saat digulir harus ikut gelap, kalau tidak isinya tembus di belakangnya.
+   Bar bawah layar kurikulum fixed (bukan sticky: <main> ber-overflow-x-auto), sama juga. */
+.gelap .sticky,
+.gelap .fixed.bg-white {
   background-color: #061426;
 }
 

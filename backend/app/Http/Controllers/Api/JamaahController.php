@@ -14,6 +14,7 @@ use App\Support\ImporJamaah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use OpenSpout\Common\Entity\Row;
@@ -40,6 +41,7 @@ class JamaahController extends Controller
             'alamat' => ['nullable', 'string'],
             'no_hp' => ['nullable', 'string', 'max:30'],
             'kategori_usia' => ['required', 'in:paud_tk,caberawit,praremaja,remaja,usman,menikah,janda,duda'],
+            'jenjang' => ['nullable', 'in:'.implode(',', array_keys(Jamaah::JENJANG))],
             'pekerjaan' => ['nullable', 'string', 'max:255'],
             'status_mubaligh' => ['boolean'],
             'pengurus_4s' => ['boolean'],
@@ -67,6 +69,23 @@ class JamaahController extends Controller
                 ? 'Kategori "Janda" hanya untuk jamaah perempuan'
                 : 'Kategori "Duda" hanya untuk jamaah laki-laki'
         );
+    }
+
+    private function labelKategori(string $kategori): string
+    {
+        return ['paud_tk' => 'PAUD-TK', 'praremaja' => 'Pra Remaja', 'usman' => 'Usman'][$kategori] ?? ucfirst($kategori);
+    }
+
+    /** Jenjang harus salah satu dari jenjang kategorinya; kategori tanpa jenjang (menikah dll) tidak boleh berjenjang. */
+    private function assertJenjangCocokKategori(array $data): void
+    {
+        $jenjang = $data['jenjang'] ?? null;
+
+        if ($jenjang === null || in_array($jenjang, Jamaah::JENJANG_PER_KATEGORI[$data['kategori_usia']] ?? [], true)) {
+            return;
+        }
+
+        abort(422, 'Jenjang "'.Jamaah::JENJANG[$jenjang].'" tidak cocok dengan kategori '.$this->labelKategori($data['kategori_usia']));
     }
 
     /** Kepala keluarga adalah rujukan keluarganya sendiri — gak boleh sekaligus jadi anggota keluarga lain. */
@@ -125,7 +144,7 @@ class JamaahController extends Controller
      */
     public function ekspor(Request $request): StreamedResponse
     {
-        $kolom = [...ImporJamaah::WAJIB, ...ImporJamaah::OPSIONAL];
+        $kolom = array_values(array_unique([...ImporJamaah::WAJIB, ...ImporJamaah::OPSIONAL, 'jenjang']));
 
         $query = Jamaah::visibleTo($request->user())
             ->with('kelompok:id,nama,desa_id', 'kelompok.desa:id,nama')
@@ -150,6 +169,7 @@ class JamaahController extends Controller
             'status_mubaligh' => $ya($j->status_mubaligh),
             'pengurus_4s' => $ya($j->pengurus_4s),
             'aktif' => $ya($j->aktif),
+            'jenjang' => Jamaah::JENJANG[$j->jenjang] ?? null,
             'keterangan_tidak_aktif' => $j->keterangan_tidak_aktif,
         ];
 
@@ -164,7 +184,8 @@ class JamaahController extends Controller
             // Dicicil per seribu: satu wilayah besar tidak boleh menahan seluruh jamaah
             // di memori cuma untuk ditulis berurutan ke berkas.
             foreach ($this->saring($query, $request)->lazy(1000) as $jamaah) {
-                $writer->addRow(Row::fromValues(array_values($baris($jamaah))));
+                $isi = $baris($jamaah);
+                $writer->addRow(Row::fromValues(array_map(fn ($k) => $isi[$k] ?? null, $kolom)));
             }
 
             $writer->close();
@@ -176,11 +197,15 @@ class JamaahController extends Controller
     {
         $bagian = ['jamaah'];
 
-        if ($request->filled('kategori_usia')) {
-            $bagian[] = (string) $request->string('kategori_usia');
+        // Hanya kunci yang dikenal: "/" atau "%" di nama berkas membuat makeDisposition melempar (500).
+        if (in_array($request->input('kategori_usia'), ImporJamaah::KATEGORI_USIA, true)) {
+            $bagian[] = $request->input('kategori_usia');
+        }
+        if (isset(Jamaah::JENJANG[(string) $request->input('jenjang')])) {
+            $bagian[] = $request->input('jenjang');
         }
         if ($request->filled('jenis_kelamin')) {
-            $bagian[] = $request->string('jenis_kelamin') === 'L' ? 'laki-laki' : 'perempuan';
+            $bagian[] = $request->input('jenis_kelamin') === 'L' ? 'laki-laki' : 'perempuan';
         }
         if ($request->filled('kelompok_id')) {
             $bagian[] = Str::slug((string) Kelompok::whereKey($request->integer('kelompok_id'))->value('nama'));
@@ -205,6 +230,9 @@ class JamaahController extends Controller
         }
         if ($request->filled('jenis_kelamin')) {
             $query->where('jenis_kelamin', $request->string('jenis_kelamin'));
+        }
+        if ($request->filled('jenjang')) {
+            $query->where('jenjang', $request->string('jenjang'));
         }
         if ($request->filled('aktif')) {
             $query->where('aktif', $request->boolean('aktif'));
@@ -309,11 +337,48 @@ class JamaahController extends Controller
         ]);
     }
 
+    /**
+     * Mengatur jenjang beberapa santri sekaligus. Semua divalidasi dulu (cakupan, lalu
+     * kecocokan kategori), baru ditulis per model supaya activitylog mencatat lama/barunya.
+     */
+    public function aturJenjang(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer', 'distinct'],
+            'jenjang' => ['nullable', 'in:'.implode(',', array_keys(Jamaah::JENJANG))],
+        ]);
+
+        $ids = array_values(array_unique($data['ids']));
+        $jenjang = $data['jenjang'] ?? null;
+
+        $daftar = Jamaah::visibleTo($request->user())->whereIn('id', $ids)->get();
+        abort_if($daftar->count() !== count($ids), 403, 'Sebagian jamaah di luar wilayah Anda');
+
+        if ($jenjang !== null) {
+            $tidakCocok = $daftar->reject(fn (Jamaah $j) => in_array($jenjang, Jamaah::JENJANG_PER_KATEGORI[$j->kategori_usia] ?? [], true));
+            abort_if(
+                $tidakCocok->isNotEmpty(),
+                422,
+                'Jenjang "'.Jamaah::JENJANG[$jenjang].'" tidak cocok dengan kategori: '.$tidakCocok->pluck('nama_lengkap')->implode(', ')
+            );
+        }
+
+        DB::transaction(fn () => $daftar->each(fn (Jamaah $j) => $j->update(['jenjang' => $jenjang])));
+
+        return response()->json([
+            'success' => true,
+            'message' => $daftar->count().' jamaah diatur ke '.($jenjang === null ? 'tanpa jenjang' : Jamaah::JENJANG[$jenjang]),
+            'data' => ['diatur' => $daftar->count()],
+        ]);
+    }
+
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate($this->rules());
         abort_unless($this->targetWithinScope($request->user(), $data), 403, 'Kelompok di luar wilayah akun Anda');
         $this->assertKategoriCocokKelamin($data);
+        $this->assertJenjangCocokKategori($data);
         $this->assertKepalaKeluarga($request->user(), $data);
 
         $jamaah = Jamaah::create($data);
@@ -339,7 +404,13 @@ class JamaahController extends Controller
         $data = $request->validate($this->rules());
         abort_unless($this->targetWithinScope($request->user(), $data), 403, 'Kelompok di luar wilayah akun Anda');
         $this->assertKategoriCocokKelamin($data);
+        $this->assertJenjangCocokKategori($data);
         $this->assertKepalaKeluarga($request->user(), $data, $jamaah);
+
+        // Jenjang tidak dikirim tapi kategorinya pindah: jenjang lama tidak berlaku lagi.
+        if (! $request->has('jenjang') && ! in_array($jamaah->jenjang, Jamaah::JENJANG_PER_KATEGORI[$data['kategori_usia']] ?? [], true)) {
+            $data['jenjang'] = null;
+        }
 
         $jamaah->update($data);
 

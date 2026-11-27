@@ -58,4 +58,15 @@ return [
         'chat_id' => env('TELEGRAM_CHAT_ID'),
     ],
 
+    'ocr' => [
+        // Pembaca foto halaman buku (backend/ocr/baca_halaman.py): python venv RapidOCR yang sudah ada di server
+        'python' => env('OCR_PYTHON', '/opt/ocr-ktp/venv/bin/python3'),
+    ],
+
+    'monev' => [
+        // Spreadsheet Monev pusat + service account Google yang punya akses tulis
+        'sheet_id' => env('MONEV_SHEET_ID'),
+        'sa_json' => env('GOOGLE_SA_JSON'),
+    ],
+
 ];

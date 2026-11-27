@@ -11,7 +11,10 @@ use App\Http\Controllers\Api\JadwalRutinController;
 use App\Http\Controllers\Api\JamaahController;
 use App\Http\Controllers\Api\KegiatanController;
 use App\Http\Controllers\Api\KelompokController;
+use App\Http\Controllers\Api\LaporanBulananController;
+use App\Http\Controllers\Api\PenilaianController;
 use App\Http\Controllers\Api\RekapController;
+use App\Http\Controllers\Api\RekapKurikulumController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WaController;
@@ -31,7 +34,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:super_admin|admin')->group(function () {
         Route::apiResource('daerahs', DaerahController::class)->except('show');
         Route::apiResource('desas', DesaController::class)->except('show');
-        Route::apiResource('kelompoks', KelompokController::class)->except('show');
+        Route::apiResource('kelompoks', KelompokController::class)->except(['show', 'index']);
         Route::get('/jamaahs/impor/template', [ImporJamaahController::class, 'template']);
         Route::get('/jamaahs/impor/template-xlsx', [ImporJamaahController::class, 'templateXlsx']);
         Route::post('/jamaahs/impor/periksa', [ImporJamaahController::class, 'periksa']);
@@ -43,6 +46,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/jamaahs/foto-janggal', [FaceController::class, 'janggal']);
         Route::get('/jamaahs/ekspor', [JamaahController::class, 'ekspor']);
         Route::post('/jamaahs/sambung-keluarga', [JamaahController::class, 'sambungKeluarga']);
+        // Sebelum apiResource: kalau sesudahnya, "jenjang" dibaca sebagai {jamaah}.
+        Route::patch('/jamaahs/jenjang', [JamaahController::class, 'aturJenjang']);
         Route::apiResource('jamaahs', JamaahController::class);
         Route::post('/jamaahs/{jamaah}/photos', [JamaahController::class, 'storePhoto']);
         Route::delete('/jamaahs/{jamaah}/photos/{photo}', [JamaahController::class, 'destroyPhoto']);
@@ -55,6 +60,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Kegiatan + absensi + rekap: semua role
     Route::middleware('role:super_admin|admin|absensi')->group(function () {
+        // Daftar kelompok dalam cakupan akun (baca saja): akun absensi desa/pusat memilih kelompok di Laporan Bulanan.
+        Route::get('/kelompoks', [KelompokController::class, 'index']);
+
         // Kiosk standby: kegiatan ditentukan dari jam, bukan dipilih di URL
         Route::get('/kegiatan-aktif', [KegiatanController::class, 'aktif']);
         Route::post('/absensi-wajah', [FaceController::class, 'identifyStandby']);
@@ -66,6 +74,29 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/kegiatans/{kegiatan}/absensi-wajah', [FaceController::class, 'identify']);
         Route::get('/rekap', [RekapController::class, 'index']);
         Route::get('/rekap/ekspor', [RekapController::class, 'ekspor']);
+
+        // Kurikulum: penilaian halaman buku. Controller membatasi lagi: menulis & foto hanya akun kelompoknya / pusat.
+        Route::prefix('kurikulum/penilaian')->controller(PenilaianController::class)->group(function () {
+            Route::get('/santri', 'santri'); // sebelum {penilaian}
+            Route::get('/', 'index');
+            Route::post('/', 'store');
+            Route::get('/{penilaian}', 'show');
+            Route::put('/{penilaian}', 'update');
+            Route::get('/{penilaian}/foto', 'foto');
+        });
+
+        // Kurikulum: laporan bulanan Form 4. Controller membatasi lagi: menulis hanya akun kelompoknya / pusat.
+        Route::prefix('kurikulum/laporan')->controller(LaporanBulananController::class)->group(function () {
+            Route::get('/daftar', 'daftar'); // sebelum '/'
+            Route::get('/', 'show');
+            Route::put('/', 'update');
+        });
+
+        // Kurikulum: rekap per kelompok/desa, hanya membaca; cakupan lewat visibleTo.
+        Route::prefix('kurikulum/rekap')->controller(RekapKurikulumController::class)->group(function () {
+            Route::get('/santri', 'santri'); // sebelum '/'
+            Route::get('/', 'index');
+        });
     });
 
     // Kiosk (role absensi) ikut membaca ini untuk teks suaranya; yang mengubah tetap admin.

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, unduh } from "@/lib/api";
 import { useKonfirmasi } from "@/components/Konfirmasi";
-import { KATEGORI_USIA, STATUS_KK } from "@/lib/labels";
+import { JENJANG, JENJANG_PER_KATEGORI, KATEGORI_USIA, STATUS_KK } from "@/lib/labels";
 import { Pagination } from "@/components/Pagination";
 import { useRoleGuard } from "@/lib/useRoleGuard";
 
@@ -22,6 +22,7 @@ interface Jamaah {
   kelompok_id: number;
   kelompok?: { nama: string; desa?: { nama: string } };
   kategori_usia: string;
+  jenjang: string | null;
   pekerjaan: string | null;
   status_mubaligh: boolean;
   pengurus_4s: boolean;
@@ -90,6 +91,8 @@ function namaKeluarga(k: Keluarga): string {
  * ulang terus. Di browser, bukan di database — ini preferensi alat kerja.
  */
 const MODE = "jamaah-mode-daftar";
+/** Nilai select massal untuk "kosongkan jenjang"; "" berarti belum memilih. */
+const KOSONGKAN = "__kosong";
 
 function bacaMode(): Mode {
   if (typeof window === "undefined") return "orang";
@@ -119,7 +122,7 @@ function bacaTerakhir(): { kelompok_id?: number; kategori_usia?: string } {
 
 const KOSONG = {
   nama_lengkap: "", nama_panggilan: "", jenis_kelamin: "L", tempat_lahir: "",
-  tanggal_lahir: "", alamat: "", no_hp: "", kelompok_id: 0, kategori_usia: "remaja",
+  tanggal_lahir: "", alamat: "", no_hp: "", kelompok_id: 0, kategori_usia: "remaja", jenjang: "",
   pekerjaan: "", status_mubaligh: false, pengurus_4s: false, status_kk: "", kode_keluarga: "",
   kepala_keluarga_id: "" as number | "", aktif: true, keterangan_tidak_aktif: "",
 };
@@ -148,6 +151,8 @@ export default function JamaahPage() {
   const [searchDebounced, setSearchDebounced] = useState("");
   const [filterKelompok, setFilterKelompok] = useState("");
   const [filterKategori, setFilterKategori] = useState("");
+  const [filterJenjang, setFilterJenjang] = useState("");
+  const [jenjangMassal, setJenjangMassal] = useState("");
   const [hanya4s, setHanya4s] = useState(false);
   // Tiga ini terutama diisi link dashboard, dan sengaja tampil sebagai kontrol biasa:
   // saringan yang tidak kelihatan membuat daftar tampak kurang tanpa sebab.
@@ -197,6 +202,7 @@ export default function JamaahPage() {
     if (searchDebounced) params.set("search", searchDebounced);
     if (filterKelompok) params.set("kelompok_id", filterKelompok);
     if (filterKategori) params.set("kategori_usia", filterKategori);
+    if (filterJenjang) params.set("jenjang", filterJenjang);
     if (hanya4s) params.set("pengurus_4s", "1");
     if (filterJk) params.set("jenis_kelamin", filterJk);
     if (filterAktif) params.set("aktif", filterAktif);
@@ -204,7 +210,7 @@ export default function JamaahPage() {
     if (keluarga) params.set("keluarga_id", String(keluarga.id));
 
     return params;
-  }, [searchDebounced, filterKelompok, filterKategori, hanya4s, filterJk, filterAktif,
+  }, [searchDebounced, filterKelompok, filterKategori, filterJenjang, hanya4s, filterJk, filterAktif,
     hanyaMubaligh, keluarga]);
 
   const reload = useCallback(() => {
@@ -274,13 +280,14 @@ export default function JamaahPage() {
     const dariDashboard = url.has("tanpa_keluarga");
     // Angka dashboard dihitung per orang; kalau mode tersimpannya Per Keluarga,
     // saringan ini tidak berlaku dan jumlahnya tidak akan cocok.
-    const saringanOrang = ["kategori_usia", "jenis_kelamin", "aktif", "status_mubaligh"]
+    const saringanOrang = ["kategori_usia", "jenjang", "jenis_kelamin", "aktif", "status_mubaligh"]
       .some((k) => url.has(k));
 
     Promise.resolve().then(() => {
       setMode(dariDashboard ? "keluarga" : saringanOrang ? "orang" : bacaMode());
       if (dariDashboard) setTanpaKeluarga(true);
       setFilterKategori(url.get("kategori_usia") ?? "");
+      setFilterJenjang(url.get("jenjang") ?? "");
       setFilterJk(url.get("jenis_kelamin") ?? "");
       setFilterAktif(url.get("aktif") ?? "");
       setHanyaMubaligh(url.has("status_mubaligh"));
@@ -384,7 +391,29 @@ export default function JamaahPage() {
 
   function ubahFilterKategori(v: string) {
     setFilterKategori(v);
+    // Jenjang yang tak cocok lagi dengan kategori baru dikosongkan, bukan dibiarkan
+    // menyaring daftar jadi kosong tanpa sebab.
+    if (v && filterJenjang && !(JENJANG_PER_KATEGORI[v] ?? []).includes(filterJenjang)) setFilterJenjang("");
     setPage(1);
+  }
+
+  /** Mengatur jenjang semua yang dicentang lewat satu PATCH; gagal = pilihan tetap, pesan tampil. */
+  async function aturJenjang() {
+    if (pilihan.length === 0) return;
+    setError("");
+    setTersimpan("");
+    try {
+      const res = await api<unknown>("/jamaahs/jenjang", {
+        method: "PATCH",
+        body: JSON.stringify({ ids: pilihan, jenjang: jenjangMassal === KOSONGKAN ? null : jenjangMassal }),
+      });
+      setTersimpan(res.message);
+      setPilihan([]);
+      setJenjangMassal("");
+      reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mengatur jenjang");
+    }
   }
 
   function ubahMode(v: Mode) {
@@ -427,6 +456,7 @@ export default function JamaahPage() {
       jenis_kelamin: j.jenis_kelamin, tempat_lahir: j.tempat_lahir ?? "",
       tanggal_lahir: j.tanggal_lahir?.slice(0, 10) ?? "", alamat: j.alamat ?? "",
       no_hp: j.no_hp ?? "", kelompok_id: j.kelompok_id, kategori_usia: j.kategori_usia,
+      jenjang: j.jenjang ?? "",
       pekerjaan: j.pekerjaan ?? "", status_mubaligh: j.status_mubaligh,
       pengurus_4s: j.pengurus_4s,
       status_kk: j.status_kk ?? "", kode_keluarga: j.kode_keluarga ?? "",
@@ -444,6 +474,7 @@ export default function JamaahPage() {
       ...KOSONG,
       kelompok_id: Number(filterKelompok) || terakhir.kelompok_id || kelompoks[0]?.id || 0,
       kategori_usia: filterKategori || terakhir.kategori_usia || KOSONG.kategori_usia,
+      jenjang: "",
     };
   }
 
@@ -493,6 +524,8 @@ export default function JamaahPage() {
       status_kk: form.status_kk || null,
       kode_keluarga: form.kode_keluarga || null,
       kepala_keluarga_id: form.kepala_keluarga_id || null,
+      // Selalu dikirim: kosong atau tak cocok dengan kategori = null, bukan opsi pertama.
+      jenjang: (JENJANG_PER_KATEGORI[form.kategori_usia] ?? []).includes(form.jenjang) ? form.jenjang : null,
       keterangan_tidak_aktif: form.keterangan_tidak_aktif || null,
     });
     try {
@@ -605,6 +638,19 @@ export default function JamaahPage() {
           </select>
         )}
         {mode === "orang" && (
+          <select
+            aria-label="Filter jenjang"
+            value={filterJenjang}
+            onChange={(e) => { setFilterJenjang(e.target.value); setPage(1); }}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none sm:w-48"
+          >
+            <option value="">Semua Jenjang</option>
+            {(filterKategori ? (JENJANG_PER_KATEGORI[filterKategori] ?? []) : Object.keys(JENJANG)).map((v) => (
+              <option key={v} value={v}>{JENJANG[v]}</option>
+            ))}
+          </select>
+        )}
+        {mode === "orang" && (
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <select
               aria-label="Filter jenis kelamin"
@@ -710,7 +756,43 @@ export default function JamaahPage() {
         )
       )}
 
-      {tersimpan && mode === "keluarga" && (
+      {mode === "orang" && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+          <p className="text-sm font-medium text-emerald-900">
+            {pilihan.length === 0
+              ? "Centang beberapa santri, lalu atur jenjangnya sekaligus."
+              : `${pilihan.length} orang dipilih`}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button onClick={() => setPilihan([...new Set([...pilihan, ...rows.map((r) => r.id)])])}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-white">
+              Pilih semua di halaman
+            </button>
+            {pilihan.length > 0 && (
+              <>
+                <select aria-label="Jenjang tujuan" value={jenjangMassal}
+                  onChange={(e) => setJenjangMassal(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm sm:w-56">
+                  {/* Bawaan kosong = belum memilih, bukan "kosongkan": sekali klik tak boleh menghapus jenjang semua yang dicentang. */}
+                  <option value="" disabled>Pilih jenjang tujuan</option>
+                  <option value={KOSONGKAN}>— Kosongkan jenjang —</option>
+                  {Object.entries(JENJANG).map(([v, l]) => (
+                    <option key={v} value={v}>{l}</option>
+                  ))}
+                </select>
+                <button onClick={aturJenjang} disabled={!jenjangMassal}
+                  className="h-11 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+                  Atur jenjang
+                </button>
+                <button onClick={() => setPilihan([])}
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-white">Batal</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tersimpan && (
         <p className="rounded bg-emerald-50 p-2 text-sm text-emerald-800">{tersimpan}</p>
       )}
 
@@ -805,12 +887,18 @@ export default function JamaahPage() {
         {rows.map((j, i) => (
           <div key={j.id} className="rounded-xl border border-gray-200 bg-white p-3">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate font-medium text-gray-900">
+              <input type="checkbox" aria-label={`Pilih ${j.nama_lengkap}`}
+                className="mt-1 h-5 w-5 shrink-0 accent-emerald-600"
+                checked={pilihan.includes(j.id)} onChange={() => pilih(j.id)} />
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-medium text-gray-900">
                   {(page - 1) * PER_PAGE + i + 1}. {j.nama_lengkap}
                 </p>
                 <p className="text-xs text-gray-500">
                   {j.jenis_kelamin} · {j.usia ?? "-"} th · {KATEGORI_USIA[j.kategori_usia]}
+                </p>
+                <p className="text-xs text-gray-500">
+                  Jenjang: {j.jenjang ? JENJANG[j.jenjang] ?? j.jenjang : "—"}
                 </p>
                 <p className="text-xs text-gray-400">
                   {j.kelompok?.nama}
@@ -840,11 +928,13 @@ export default function JamaahPage() {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-xs text-gray-500">
             <tr>
+              <th className="p-3"></th>
               <th className="p-3">No</th>
               <th className="p-3">Nama</th>
               <th className="p-3">L/P</th>
               <th className="p-3">Usia</th>
               <th className="p-3">Kategori</th>
+              <th className="p-3">Jenjang</th>
               <th className="p-3">Kelompok</th>
               <th className="p-3">Foto</th>
               <th className="p-3">Status</th>
@@ -854,11 +944,17 @@ export default function JamaahPage() {
           <tbody className="divide-y divide-gray-100">
             {rows.map((j, i) => (
               <tr key={j.id}>
+                <td className="p-3">
+                  <input type="checkbox" aria-label={`Pilih ${j.nama_lengkap}`}
+                    className="h-4 w-4 accent-emerald-600"
+                    checked={pilihan.includes(j.id)} onChange={() => pilih(j.id)} />
+                </td>
                 <td className="p-3 text-gray-400">{(page - 1) * PER_PAGE + i + 1}</td>
                 <td className="p-3 font-medium text-gray-900">{j.nama_lengkap}</td>
                 <td className="p-3">{j.jenis_kelamin}</td>
                 <td className="p-3">{j.usia ?? "-"}</td>
                 <td className="p-3">{KATEGORI_USIA[j.kategori_usia]}</td>
+                <td className="p-3">{j.jenjang ? JENJANG[j.jenjang] ?? j.jenjang : "—"}</td>
                 <td className="p-3">
                   {j.kelompok?.nama}
                   {j.kelompok?.desa && <span className="text-gray-400"> — {j.kelompok.desa.nama}</span>}
@@ -880,10 +976,10 @@ export default function JamaahPage() {
               </tr>
             ))}
             {!loading && rows.length === 0 && (
-              <tr><td colSpan={9} className="p-6 text-center text-gray-400">Belum ada data</td></tr>
+              <tr><td colSpan={11} className="p-6 text-center text-gray-400">Belum ada data</td></tr>
             )}
             {loading && (
-              <tr><td colSpan={9} className="p-6 text-center text-gray-400">Memuat...</td></tr>
+              <tr><td colSpan={11} className="p-6 text-center text-gray-400">Memuat...</td></tr>
             )}
           </tbody>
         </table>
@@ -957,9 +1053,24 @@ export default function JamaahPage() {
               <div>
                 <label className={label} htmlFor="f-kategori_usia">Kategori Usia *</label>
                 <select id="f-kategori_usia" className={input} value={form.kategori_usia}
-                  onChange={(e) => setForm({ ...form, kategori_usia: e.target.value })}>
+                  onChange={(e) => {
+                    const k = e.target.value;
+                    const cocok = (JENJANG_PER_KATEGORI[k] ?? []).includes(form.jenjang);
+                    setForm({ ...form, kategori_usia: k, jenjang: cocok ? form.jenjang : "" });
+                  }}>
                   {Object.entries(KATEGORI_USIA).map(([v, l]) => (
                     <option key={v} value={v}>{l}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={label} htmlFor="f-jenjang">Jenjang</label>
+                <select id="f-jenjang" className={input} value={form.jenjang}
+                  disabled={!JENJANG_PER_KATEGORI[form.kategori_usia]}
+                  onChange={(e) => setForm({ ...form, jenjang: e.target.value })}>
+                  <option value="">— Tanpa jenjang —</option>
+                  {(JENJANG_PER_KATEGORI[form.kategori_usia] ?? []).map((v) => (
+                    <option key={v} value={v}>{JENJANG[v]}</option>
                   ))}
                 </select>
               </div>

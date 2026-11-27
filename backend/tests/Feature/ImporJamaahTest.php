@@ -362,7 +362,7 @@ class ImporJamaahTest extends TestCase
         ], ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJsonPath('data.ringkasan.error', 0)
-            ->assertJsonPath('data.ringkasan.total', 1);
+            ->assertJsonPath('data.ringkasan.total', 2);
     }
 
     /**
@@ -620,5 +620,188 @@ class ImporJamaahTest extends TestCase
         $isi = $this->actingAs($this->admin)->get('/api/jamaahs/impor/template')->assertOk()->getContent();
 
         $this->assertStringContainsString('KLANDERAN-001', $isi);
+    }
+
+    private function csvJenjang(string ...$baris): string
+    {
+        return implode("\n", ['desa,kelompok,nama_lengkap,jenis_kelamin,kategori_usia,jenjang', ...$baris]);
+    }
+
+    /** @return array<int, array> baris laporan bernomor $nomor (nomor baris file, header = 1) */
+    private function barisLaporan(TestResponse $res, int $nomor): array
+    {
+        return collect($res->json('data.baris'))->firstWhere('baris', $nomor) ?? [];
+    }
+
+    private function jenjangHasil(string $kategori, string $jenjang): ?string
+    {
+        $this->simpan($this->csvJenjang("Wonokasian,Klanderan,Anak Uji,L,{$kategori},\"{$jenjang}\""))->assertCreated();
+
+        return Jamaah::sole()->jenjang;
+    }
+
+    public function test_jenjang_bentuk_longgar_kelas_disimpan_sebagai_kunci(): void
+    {
+        $this->periksa($this->csvJenjang('Wonokasian,Klanderan,Anak Uji,L,caberawit,kelas 3'))
+            ->assertOk()->assertJsonPath('data.ringkasan.siap', 1)->assertJsonPath('data.ringkasan.error', 0);
+
+        $this->assertSame('caberawit_3', $this->jenjangHasil('caberawit', 'kelas 3'));
+    }
+
+    public function test_jenjang_label_persis_dan_kunci_diterima(): void
+    {
+        $this->assertSame('caberawit_3', $this->jenjangHasil('caberawit', 'Caberawit Kelas 3'));
+        Jamaah::query()->delete();
+        $this->assertSame('praremaja_2', $this->jenjangHasil('praremaja', 'Pra Remaja SMP 2'));
+        Jamaah::query()->delete();
+        $this->assertSame('usman_2', $this->jenjangHasil('usman', 'PRA NIKAH 2'));
+        Jamaah::query()->delete();
+        $this->assertSame('paud_tk', $this->jenjangHasil('paud_tk', 'PAUD-TK'));
+        Jamaah::query()->delete();
+        $this->assertSame('remaja_3', $this->jenjangHasil('remaja', 'remaja_3'));
+    }
+
+    public function test_jenjang_bentuk_longgar_kata_tahap_dan_angka_saja(): void
+    {
+        $this->assertSame('praremaja_1', $this->jenjangHasil('praremaja', 'SMP 1'));
+        Jamaah::query()->delete();
+        $this->assertSame('usman_2', $this->jenjangHasil('usman', 'pra nikah 2'));
+        Jamaah::query()->delete();
+        $this->assertSame('remaja_1', $this->jenjangHasil('remaja', 'sma1'));
+        Jamaah::query()->delete();
+        $this->assertSame('paud_tk', $this->jenjangHasil('paud_tk', 'paud'));
+        Jamaah::query()->delete();
+        $this->assertSame('caberawit_4', $this->jenjangHasil('caberawit', 'SD 4'));
+        Jamaah::query()->delete();
+        // Angka saja ikut kategori baris.
+        $this->assertSame('praremaja_3', $this->jenjangHasil('praremaja', '3'));
+        Jamaah::query()->delete();
+        // "kelas" mengikuti kategori baris.
+        $this->assertSame('usman_1', $this->jenjangHasil('usman', 'Kelas 1'));
+        Jamaah::query()->delete();
+        // "kelas"/"kls" di tengah dibuang: tahap + kelas + angka.
+        $this->assertSame('caberawit_3', $this->jenjangHasil('caberawit', 'SD Kelas 3'));
+        Jamaah::query()->delete();
+        $this->assertSame('praremaja_1', $this->jenjangHasil('praremaja', 'SMP kls 1'));
+        Jamaah::query()->delete();
+        $this->assertSame('caberawit_2', $this->jenjangHasil('caberawit', 'Kls 2'));
+        Jamaah::query()->delete();
+        $this->assertSame('caberawit_5', $this->jenjangHasil('caberawit', 'Kelas SD 5'));
+    }
+
+    /** Tiap kata tahap di TAHAP_JENJANG punya satu baris, supaya alias yang hilang ketahuan. */
+    public function test_jenjang_semua_kata_tahap_dikenali(): void
+    {
+        $kasus = [
+            ['caberawit', 'caberawit 2', 'caberawit_2'], ['caberawit', 'sd 5', 'caberawit_5'],
+            ['praremaja', 'praremaja 3', 'praremaja_3'], ['praremaja', 'Pra Remaja 2', 'praremaja_2'], ['praremaja', 'smp 1', 'praremaja_1'],
+            ['remaja', 'remaja 1', 'remaja_1'], ['remaja', 'SMA 2', 'remaja_2'],
+            ['usman', 'usman 1', 'usman_1'], ['usman', 'Pranikah 4', 'usman_4'], ['usman', 'pra nikah3', 'usman_3'],
+            ['paud_tk', 'TK', 'paud_tk'], ['paud_tk', 'Paud', 'paud_tk'],
+        ];
+        $baris = array_map(fn ($k, $i) => "Wonokasian,Klanderan,Santri {$i},L,{$k[0]},{$k[1]}", $kasus, array_keys($kasus));
+        $this->simpan($this->csvJenjang(...$baris))->assertCreated();
+
+        foreach ($kasus as $i => [, $mentah, $harap]) {
+            $this->assertSame($harap, Jamaah::where('nama_lengkap', "Santri {$i}")->value('jenjang'), $mentah);
+        }
+    }
+
+    public function test_jenjang_tanda_baca_saja_tidak_jadi_jenjang_bawaan(): void
+    {
+        $res = $this->periksa($this->csvJenjang('Wonokasian,Klanderan,Budi,L,paud_tk,-'))->assertOk();
+
+        $this->assertSame(['jenjang "-" tidak dikenal'], $this->barisLaporan($res, 2)['pesan']);
+    }
+
+    public function test_jenjang_milik_kategori_lain_jadi_error_di_barisnya(): void
+    {
+        $res = $this->periksa($this->csvJenjang(
+            'Wonokasian,Klanderan,Budi,L,caberawit,kelas 3',
+            'Wonokasian,Klanderan,Citra,P,caberawit,SMA 1',
+            'Wonokasian,Klanderan,Dewi,P,usman,Pra Nikah 1',
+        ))->assertOk()->assertJsonPath('data.ringkasan.error', 1)->assertJsonPath('data.ringkasan.siap', 2);
+
+        $this->assertSame('error', $this->barisLaporan($res, 3)['status']);
+        $this->assertSame(['jenjang "SMA 1" tidak cocok dengan kategori_usia caberawit'], $this->barisLaporan($res, 3)['pesan']);
+        $this->assertSame('siap', $this->barisLaporan($res, 2)['status']);
+        $this->assertSame('siap', $this->barisLaporan($res, 4)['status']);
+    }
+
+    public function test_jenjang_tak_dikenal_atau_di_luar_rentang_jadi_error(): void
+    {
+        $res = $this->periksa($this->csvJenjang(
+            'Wonokasian,Klanderan,Budi,L,caberawit,Kelas 9',
+            'Wonokasian,Klanderan,Citra,P,caberawit,xyz',
+            'Wonokasian,Klanderan,Dewi,P,caberawit,Kelas 4',
+            'Wonokasian,Klanderan,Eka,P,caberawit,Kelas 3 SD',
+            'Wonokasian,Klanderan,Fani,P,caberawit,kelasa 3',
+        ))->assertOk()->assertJsonPath('data.ringkasan.error', 4);
+
+        $this->assertSame(['jenjang "Kelas 9" tidak dikenal'], $this->barisLaporan($res, 2)['pesan']);
+        $this->assertSame(['jenjang "xyz" tidak dikenal'], $this->barisLaporan($res, 3)['pesan']);
+        $this->assertSame('siap', $this->barisLaporan($res, 4)['status']);
+        // Angka di depan kata tahap tetap ditolak; sisa kata sesudah "kelas" dibuang tetap harus kata tahap.
+        $this->assertSame(['jenjang "Kelas 3 SD" tidak dikenal'], $this->barisLaporan($res, 5)['pesan']);
+        $this->assertSame(['jenjang "kelasa 3" tidak dikenal'], $this->barisLaporan($res, 6)['pesan']);
+    }
+
+    public function test_jenjang_pada_kategori_tanpa_jenjang_jadi_error(): void
+    {
+        $res = $this->periksa($this->csvJenjang(
+            'Wonokasian,Klanderan,Budi,L,menikah,Caberawit Kelas 2',
+            'Wonokasian,Klanderan,Citra,P,menikah,',
+            'Wonokasian,Klanderan,Eko,L,menikah,kelas 3',
+        ))->assertOk()->assertJsonPath('data.ringkasan.error', 2);
+
+        $this->assertSame(['jenjang "Caberawit Kelas 2" tidak cocok dengan kategori_usia menikah'], $this->barisLaporan($res, 2)['pesan']);
+        $this->assertSame('siap', $this->barisLaporan($res, 3)['status']);
+        $this->assertSame(['jenjang "kelas 3" tidak cocok dengan kategori_usia menikah'], $this->barisLaporan($res, 4)['pesan']);
+    }
+
+    public function test_jenjang_kosong_atau_tanpa_kolom_tersimpan_null(): void
+    {
+        $this->simpan($this->csvJenjang('Wonokasian,Klanderan,Budi,L,caberawit,'))->assertCreated();
+        $this->assertNull(Jamaah::sole()->jenjang);
+
+        Jamaah::query()->delete();
+        $this->simpan($this->csv('Wonokasian,Klanderan,Citra,P,caberawit,,'))->assertCreated();
+        $this->assertNull(Jamaah::sole()->jenjang);
+    }
+
+    public function test_judul_kolom_kelas_dikenali_sebagai_jenjang(): void
+    {
+        $isi = "desa,kelompok,nama_lengkap,jenis_kelamin,kategori_usia,Kelas\nWonokasian,Klanderan,Budi,L,caberawit,5";
+        $this->simpan($isi)->assertCreated();
+
+        $this->assertSame('caberawit_5', Jamaah::sole()->jenjang);
+    }
+
+    public function test_kategori_tak_dikenal_tidak_menambah_pesan_jenjang(): void
+    {
+        $res = $this->periksa($this->csvJenjang('Wonokasian,Klanderan,Budi,L,entahlah,Kelas 3'))
+            ->assertOk()->assertJsonPath('data.ringkasan.error', 1);
+
+        $pesan = $this->barisLaporan($res, 2)['pesan'];
+        $this->assertCount(1, $pesan);
+        $this->assertStringContainsString('kategori_usia', $pesan[0]);
+    }
+
+    public function test_baris_jenjang_error_membatalkan_impor_tanpa_menyimpan(): void
+    {
+        $this->simpan($this->csvJenjang(
+            'Wonokasian,Klanderan,Budi,L,caberawit,kelas 3',
+            'Wonokasian,Klanderan,Citra,P,caberawit,SMA 1',
+        ))->assertStatus(422);
+
+        $this->assertSame(0, Jamaah::count());
+    }
+
+    public function test_template_csv_memuat_kolom_jenjang_dan_contoh_anak(): void
+    {
+        $isi = $this->actingAs($this->admin)->get('/api/jamaahs/impor/template')->assertOk()->getContent();
+
+        $this->assertStringContainsString('jenjang', explode("\r\n", $isi)[1]);
+        $this->assertStringContainsString('Caberawit Kelas 3', $isi);
     }
 }

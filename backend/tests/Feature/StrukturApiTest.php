@@ -44,6 +44,21 @@ class StrukturApiTest extends TestCase
         $this->assertFalse($ids->contains($desaLain->id));
     }
 
+    public function test_akun_absensi_desa_membaca_kelompok_desanya_saja_tanpa_bisa_mengubah(): void
+    {
+        $desaLain = Desa::create(['daerah_id' => $this->daerah->id, 'nama' => 'Desa Lain']);
+        $kelompokLain = Kelompok::create(['desa_id' => $desaLain->id, 'nama' => 'Kelompok Lain']);
+        $absensiDesa = User::factory()->create(['desa_id' => $this->desa->id]);
+        $absensiDesa->assignRole('absensi');
+
+        $ids = collect($this->actingAs($absensiDesa)->getJson('/api/kelompoks')->assertOk()->json('data'))->pluck('id');
+        $this->assertEquals([$this->kelompok->id], $ids->all());
+        $this->assertNotContains($kelompokLain->id, $ids);
+
+        $this->actingAs($absensiDesa)->postJson('/api/kelompoks', ['desa_id' => $this->desa->id, 'nama' => 'Baru'])->assertForbidden();
+        $this->actingAs($absensiDesa)->putJson("/api/kelompoks/{$this->kelompok->id}", ['nama' => 'Ganti'])->assertForbidden();
+    }
+
     public function test_admin_desa_tidak_bisa_bikin_kelompok_di_desa_lain(): void
     {
         $desaLain = Desa::create(['daerah_id' => $this->daerah->id, 'nama' => 'Desa Lain']);
