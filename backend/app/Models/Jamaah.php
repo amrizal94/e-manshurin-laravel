@@ -15,7 +15,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
     'kelompok_id', 'nama_lengkap', 'nama_panggilan', 'jenis_kelamin',
     'tempat_lahir', 'tanggal_lahir', 'alamat', 'no_hp', 'kategori_usia',
     'pekerjaan', 'status_mubaligh', 'pengurus_4s', 'status_kk', 'kode_keluarga',
-    'kepala_keluarga_id', 'aktif', 'keterangan_tidak_aktif',
+    'kepala_keluarga_id', 'aktif', 'keterangan_tidak_aktif', 'jenjang',
 ])]
 class Jamaah extends Model
 {
@@ -25,9 +25,40 @@ class Jamaah extends Model
 
     protected $appends = ['usia'];
 
+    /** Jenjang kelas mengaji: kunci -> label persis tab "Daftar" spreadsheet Monev. */
+    public const JENJANG = [
+        'paud_tk' => 'PAUD-TK',
+        'caberawit_1' => 'Caberawit Kelas 1',
+        'caberawit_2' => 'Caberawit Kelas 2',
+        'caberawit_3' => 'Caberawit Kelas 3',
+        'caberawit_4' => 'Caberawit Kelas 4',
+        'caberawit_5' => 'Caberawit Kelas 5',
+        'caberawit_6' => 'Caberawit Kelas 6',
+        'praremaja_1' => 'Pra Remaja SMP 1',
+        'praremaja_2' => 'Pra Remaja SMP 2',
+        'praremaja_3' => 'Pra Remaja SMP 3',
+        'remaja_1' => 'Remaja SMA 1',
+        'remaja_2' => 'Remaja SMA 2',
+        'remaja_3' => 'Remaja SMA 3',
+        'usman_1' => 'Pra Nikah 1',
+        'usman_2' => 'Pra Nikah 2',
+        'usman_3' => 'Pra Nikah 3',
+        'usman_4' => 'Pra Nikah 4',
+    ];
+
+    /** Kategori usia -> jenjang yang boleh dipilih. Kategori di luar daftar (menikah, ...) tanpa jenjang. */
+    public const JENJANG_PER_KATEGORI = [
+        'paud_tk' => ['paud_tk'],
+        'caberawit' => ['caberawit_1', 'caberawit_2', 'caberawit_3', 'caberawit_4', 'caberawit_5', 'caberawit_6'],
+        'praremaja' => ['praremaja_1', 'praremaja_2', 'praremaja_3'],
+        'remaja' => ['remaja_1', 'remaja_2', 'remaja_3'],
+        'usman' => ['usman_1', 'usman_2', 'usman_3', 'usman_4'],
+    ];
+
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->logOnlyDirty()->logExcept(['updated_at']);
+        // jenjang dicatat nilai lama/barunya: kenaikan kelas harus bisa ditelusuri.
+        return LogOptions::defaults()->logOnly(['jenjang'])->logOnlyDirty()->logExcept(['updated_at']);
     }
 
     protected function casts(): array

@@ -32,6 +32,26 @@ class ImporJamaahController extends Controller
         'pengurus_4s' => 'tidak',
         'aktif' => 'ya',
         'keterangan_tidak_aktif' => '',
+        'jenjang' => '',
+    ];
+
+    /** Contoh kedua: anak satu keluarga dengan jenjang, supaya terlihat cara mengisi kolom jenjang. */
+    private const CONTOH_ANAK = [
+        'nama_lengkap' => 'CONTOH ANAK — hapus baris ini',
+        'nama_panggilan' => 'Anak',
+        'jenis_kelamin' => 'P',
+        'tempat_lahir' => 'Kediri',
+        'tanggal_lahir' => '2017-05-12',
+        'alamat' => 'Jl. Contoh No. 1',
+        'no_hp' => '',
+        'pekerjaan' => 'Pelajar',
+        'kategori_usia' => 'caberawit',
+        'jenjang' => 'Caberawit Kelas 3',
+        'status_kk' => 'anak',
+        'status_mubaligh' => 'tidak',
+        'pengurus_4s' => 'tidak',
+        'aktif' => 'ya',
+        'keterangan_tidak_aktif' => '',
     ];
 
     /** Kolom templat, berikut satu baris contoh yang ejaan desa/kelompoknya nyata. */
@@ -41,8 +61,7 @@ class ImporJamaahController extends Controller
         // disalin lebih berguna daripada placeholder yang harus ditebak ejaannya.
         $kelompok = Kelompok::visibleTo($request->user())->with('desa:id,nama')->orderBy('nama')->first();
         $kolom = [...ImporJamaah::WAJIB, ...ImporJamaah::OPSIONAL];
-        $contoh = [
-            ...self::CONTOH,
+        $umum = [
             'desa' => $kelompok?->desa?->nama ?? 'Nama Desa',
             'kelompok' => $kelompok?->nama ?? 'Nama Kelompok',
             // Berawalan nama kelompok, bukan angka polos: file dipecah per desa dan tiap
@@ -51,7 +70,9 @@ class ImporJamaahController extends Controller
             'kode_keluarga' => mb_strtoupper($kelompok?->nama ?? 'KELOMPOK').'-001',
         ];
 
-        return [$kolom, array_map(fn ($k) => $contoh[$k] ?? '', $kolom)];
+        $baris = fn (array $contoh) => array_map(fn ($k) => ($contoh + $umum)[$k] ?? '', $kolom);
+
+        return [$kolom, [$baris(self::CONTOH), $baris(self::CONTOH_ANAK)]];
     }
 
     /**
@@ -61,7 +82,7 @@ class ImporJamaahController extends Controller
      */
     public function templateXlsx(Request $request): BinaryFileResponse
     {
-        [$kolom, $contoh] = $this->isiTemplate($request);
+        [$kolom, $contohBaris] = $this->isiTemplate($request);
 
         $opsi = new XlsxOptions;
         $opsi->setColumnWidthForRange(22, 1, count($kolom));
@@ -70,7 +91,9 @@ class ImporJamaahController extends Controller
         $writer = new XlsxWriter($opsi);
         $writer->openToFile($berkas);
         $writer->addRow(Row::fromValues($kolom, (new Style)->setFontBold()));
-        $writer->addRow(Row::fromValues($contoh));
+        foreach ($contohBaris as $contoh) {
+            $writer->addRow(Row::fromValues($contoh));
+        }
         $writer->close();
 
         return response()->download($berkas, 'template-impor-jamaah.xlsx')->deleteFileAfterSend();
@@ -78,11 +101,13 @@ class ImporJamaahController extends Controller
 
     public function template(Request $request): Response
     {
-        [$kolom, $contoh] = $this->isiTemplate($request);
+        [$kolom, $contohBaris] = $this->isiTemplate($request);
 
         $csv = fopen('php://temp', 'r+');
         fputcsv($csv, $kolom, escape: '');
-        fputcsv($csv, $contoh, escape: '');
+        foreach ($contohBaris as $contoh) {
+            fputcsv($csv, $contoh, escape: '');
+        }
         rewind($csv);
 
         // "sep=," bikin Excel yang pemisah bawaannya titik koma tetap memecah kolom dengan benar;

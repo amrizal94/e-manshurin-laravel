@@ -31,7 +31,7 @@ class ImporJamaah
     public const OPSIONAL = [
         'nama_panggilan', 'tempat_lahir', 'tanggal_lahir', 'alamat', 'no_hp',
         'pekerjaan', 'status_kk', 'kode_keluarga', 'status_mubaligh', 'pengurus_4s',
-        'aktif', 'keterangan_tidak_aktif',
+        'aktif', 'keterangan_tidak_aktif', 'jenjang',
     ];
 
     /**
@@ -73,6 +73,7 @@ class ImporJamaah
         '4s' => 'pengurus_4s', 'pengurus' => 'pengurus_4s',
         'no_kk' => 'kode_keluarga', 'kode_kk' => 'kode_keluarga', 'keluarga' => 'kode_keluarga',
         'nomor_kk' => 'kode_keluarga', 'kode' => 'kode_keluarga',
+        'kelas' => 'jenjang',
     ];
 
     /**
@@ -84,7 +85,16 @@ class ImporJamaah
         'jenis_kelamin' => 'L', 'tempat_lahir' => null, 'tanggal_lahir' => null,
         'alamat' => null, 'no_hp' => null, 'kategori_usia' => '', 'pekerjaan' => null,
         'status_mubaligh' => false, 'pengurus_4s' => false, 'status_kk' => null, 'kode_keluarga' => null, 'kepala_keluarga_id' => null,
-        'aktif' => true, 'keterangan_tidak_aktif' => null,
+        'aktif' => true, 'keterangan_tidak_aktif' => null, 'jenjang' => null,
+    ];
+
+    /** Kata tahap dalam bentuk longgar ("SMP 1", "pra nikah 2") -> awalan kunci jenjang. "kelas" menurut kategori baris. */
+    private const TAHAP_JENJANG = [
+        'sd' => 'caberawit', 'caberawit' => 'caberawit',
+        'smp' => 'praremaja', 'pra_remaja' => 'praremaja', 'praremaja' => 'praremaja',
+        'sma' => 'remaja', 'remaja' => 'remaja',
+        'pra_nikah' => 'usman', 'pranikah' => 'usman', 'usman' => 'usman',
+        'paud' => 'paud_tk', 'tk' => 'paud_tk',
     ];
 
     /** @var array<string, Kelompok> kunci "desa|kelompok" huruf kecil */
@@ -426,6 +436,30 @@ class ImporJamaah
         return fgetcsv($handle, separator: $this->pemisah, escape: '');
     }
 
+    /** Kunci jenjang dari kunci/label persis atau bentuk longgar; null bila tak dikenal. Kecocokan dengan kategori diperiksa pemanggil. */
+    private function kunciJenjang(string $mentah, string $kategori): ?string
+    {
+        $teks = $this->normalkan($mentah);
+
+        // Kunci (caberawit_3) tak perlu dicek terpisah: jalur longgar di bawah sudah menghasilkannya.
+        $kunci = array_search($teks, array_map($this->normalkan(...), Jamaah::JENJANG), true);
+        if ($kunci !== false) {
+            return $kunci;
+        }
+
+        // Kata "kelas"/"kls" di mana pun dibuang ("SD Kelas 3" = "SD 3", "Kelas 3" = "3"); angka tetap harus di belakang.
+        $teks = ltrim(preg_replace('/(?:^|_)(?:kelas|kls)/', '', $teks) ?? '', '_');
+
+        if (! preg_match('/^([a-z_]*?)_?(\d*)$/', $teks, $m) || ($m[1] === '' && $m[2] === '')) {
+            return null;
+        }
+
+        $awalan = $m[1] === '' ? $kategori : (self::TAHAP_JENJANG[$m[1]] ?? null);
+        $kunci = $awalan === null ? null : ($m[2] === '' ? $awalan : $awalan.'_'.$m[2]);
+
+        return $kunci !== null && isset(Jamaah::JENJANG[$kunci]) ? $kunci : null;
+    }
+
     /** @return array<int, string> indeks kolom => nama kanonik */
     private function petakanJudul(array $judul): array
     {
@@ -486,6 +520,21 @@ class ImporJamaah
             $pesan[] = 'kategori_usia "'.($nilai['kategori_usia'] ?? '').'" tidak dikenal';
         }
         $data['kategori_usia'] = $kategori;
+
+        // Kategori tak dikenal sudah dilaporkan di atas — tidak perlu galat jenjang kedua.
+        $data['jenjang'] = null;
+        if (($nilai['jenjang'] ?? '') !== '' && $kategori) {
+            $kunciJenjang = $this->kunciJenjang($nilai['jenjang'], $kategori);
+            $boleh = Jamaah::JENJANG_PER_KATEGORI[$kategori] ?? [];
+            // Menikah/janda/duda tidak punya jenjang sama sekali: isian apa pun "tidak cocok", bukan "tidak dikenal".
+            if ($kunciJenjang === null && $boleh !== []) {
+                $pesan[] = 'jenjang "'.$nilai['jenjang'].'" tidak dikenal';
+            } elseif (! in_array($kunciJenjang, $boleh, true)) {
+                $pesan[] = 'jenjang "'.$nilai['jenjang'].'" tidak cocok dengan kategori_usia '.$kategori;
+            } else {
+                $data['jenjang'] = $kunciJenjang;
+            }
+        }
 
         // Aturan yang sama dengan form: "janda"/"duda" sudah menyebut jenis kelaminnya sendiri,
         // dan pengajian ibu-ibu/bapak-bapak menyaring keduanya sekaligus.

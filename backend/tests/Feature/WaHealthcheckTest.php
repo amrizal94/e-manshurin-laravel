@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Support\Alarm;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
@@ -44,5 +46,18 @@ class WaHealthcheckTest extends TestCase
         $this->artisan('wa:healthcheck')->assertFailed();
 
         Http::assertSentCount(5); // 2x percobaan kirim per run, plus 1 alarm Telegram
+    }
+
+    /** Galat sambungan memuat URL lengkap (.../bot<token>/...): yang masuk log tanpa tokennya. */
+    public function test_alarm_gagal_tersambung_tidak_menulis_token_ke_log(): void
+    {
+        config(['services.telegram.bot_token' => '123456:RAHASIA']);
+        Http::fake(['api.telegram.org/*' => Http::failedConnection()]);
+        Log::spy();
+
+        Alarm::kirim('uji');
+
+        Log::shouldHaveReceived('warning')->once()
+            ->withArgs(fn (string $m) => str_contains($m, 'api.telegram.org/bot***') && ! str_contains($m, 'RAHASIA'));
     }
 }

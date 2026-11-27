@@ -20,6 +20,15 @@ Schedule::command('activitylog:clean', ['--force'])->dailyAt('02:00');
 // kegiatannya — kiosk diam, tidak ada yang bisa absen.
 Schedule::command('kegiatan:generate')->dailyAt('01:00');
 
+// Foto lembar nilai itu data pribadi anak; janji produknya dihapus sesudah 6 bulan. Tanpa
+// jadwal ini foto menumpuk selamanya di disk dan janji itu tidak pernah ditepati.
+Schedule::command('kurikulum:hapus-foto')->dailyAt('02:30');
+
+// Laporan bulanan masuk ke spreadsheet Monev tanpa menunggu orang. withoutOverlapping: dua penulis
+// bersamaan akan berebut baris kosong yang sama dan saling menimpa. Kunci 10 menit (bawaan 24 jam):
+// putaran yang mati di tengah (reboot, deploy) tidak boleh menahan kiriman seharian.
+Schedule::command('monev:kirim')->everyMinute()->withoutOverlapping(10);
+
 // Device WA bisa logout diam-diam. Tanpa cek berkala, matinya baru ketahuan waktu ada
 // jamaah mengeluh izinnya tidak dibalas.
 Schedule::command('wa:healthcheck')->hourly()->withoutOverlapping();

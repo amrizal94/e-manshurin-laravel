@@ -1,0 +1,11 @@
+{
+  "total_halaman": 164,
+  "halaman": [
+    {"halaman": 14, "bagian": [{"kode": "C", "judul": "Setoran Hafalan Surat"}, {"kode": "D", "judul": "Doa Harian"}]},
+    {"halaman": 15, "bagian": [{"kode": "D", "judul": "Penerapan Doa & Asmaul Husna"}]},
+    {"halaman": 16, "bagian": [{"kode": "A", "judul": "Bacaan Iqro Jilid 2"}, {"kode": "B", "judul": "Doa Harian"}]},
+    {"halaman": 20, "bagian": [{"kode": "A", "judul": "Pegon dan Makna Kalimat"}]},
+    {"halaman": 30, "bagian": [{"kode": "A", "judul": "Shalat 5"}]},
+    {"halaman": 31, "bagian": [{"kode": "A", "judul": "Doa Tidur"}]}
+  ]
+}
