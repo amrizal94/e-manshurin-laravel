@@ -77,12 +77,14 @@ export function PenyediaKonfirmasi({ children }: { children: React.ReactNode }) 
             style={bahaya ? ({ "--sian": "#ff4d5e" } as React.CSSProperties) : undefined}
           >
             <div className="panel w-[22rem] max-w-full p-5">
-              <p className="judul-hud mb-3 flex items-center gap-2 text-xs text-[color:var(--sian)]">
-                <span className="h-[7px] w-[7px] rotate-45 bg-[color:var(--sian)] shadow-[0_0_8px_var(--sian)]" />
+              <p className="judul-hud mb-3 flex items-center gap-2 text-xs text-[color:var(--sian,#0e7490)]">
+                <span className="h-[7px] w-[7px] rotate-45 bg-[color:var(--sian,#0e7490)] shadow-[0_0_8px_var(--sian,#0e7490)]" />
                 {bahaya ? "Konfirmasi Hapus" : "Konfirmasi"}
               </p>
 
-              <p className="text-sm text-white">{opsi.pesan}</p>
+              {/* text-gray-900, bukan text-white: mode terang tak memetakan ulang warna, jadi putih di kartu
+                  putih hilang (21-28 Nov pesan & tombol Lanjut tak terbaca). .gelap memetakannya ke putih. */}
+              <p className="text-sm text-gray-900">{opsi.pesan}</p>
               {opsi.keterangan && (
                 <p className="mt-2 text-xs leading-relaxed text-[color:var(--redup)]">{opsi.keterangan}</p>
               )}
@@ -99,7 +101,7 @@ export function PenyediaKonfirmasi({ children }: { children: React.ReactNode }) 
                 <button
                   autoFocus={!bahaya}
                   onClick={() => tutup(true)}
-                  className="judul-hud rounded border border-[color:var(--sian)] bg-[color:var(--sian)]/15 px-4 py-2 text-xs text-white shadow-[0_0_18px_rgba(0,212,255,.25)] hover:bg-[color:var(--sian)]/25"
+                  className="judul-hud rounded border border-[color:var(--sian,#0e7490)] bg-[color:var(--sian,#0e7490)]/15 px-4 py-2 text-xs text-gray-900 shadow-[0_0_18px_rgba(0,212,255,.25)] hover:bg-[color:var(--sian,#0e7490)]/25"
                 >
                   {opsi.tombol ?? (bahaya ? "Hapus" : "Lanjut")}
                 </button>
