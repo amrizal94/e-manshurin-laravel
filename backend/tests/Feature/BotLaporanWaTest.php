@@ -243,6 +243,17 @@ class BotLaporanWaTest extends TestCase
         $this->assertDatabaseCount('koordinator_was', 1);
     }
 
+    public function test_pengirim_berbasis_lid_bisa_daftar_dan_memakai_bot(): void
+    {
+        $lid = '123456789012345@lid';
+        $this->kelompok->forceFill(['kode_daftar' => 'UJIABC'])->save();
+
+        $this->assertStringContainsString('terdaftar sebagai koordinator', $this->kirim('daftar UJIABC', ['from' => $lid]));
+        $this->assertSame($lid, KoordinatorWa::sole()->no_hp);
+        $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('menu', ['from' => $lid]));
+        Http::assertSent(fn ($request) => $request['target'] === $lid);
+    }
+
     public function test_izin_tetap_diproses_untuk_nomor_koordinator(): void
     {
         $this->koordinator();

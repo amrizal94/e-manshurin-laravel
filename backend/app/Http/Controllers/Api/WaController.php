@@ -63,7 +63,7 @@ class WaController extends Controller
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
             $balasan = $this->prosesIzin(trim($m[1]), $dari);
         } else {
-            $nomor = NomorWa::normalisasi($dari);
+            $nomor = NomorWa::idPengirim($dari);
             // Saklar bot mati = persis seperti sebelum fitur ini: tanpa daftar KODE, tanpa baris tambahan.
             $botAktif = Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1';
             if ($botAktif && preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
@@ -88,7 +88,7 @@ class WaController extends Controller
         if (! preg_match('/^[A-Z0-9]{6}$/D', $kode)) {
             return $kodeSalah;
         }
-        if (! preg_match('/^628[0-9]{7,12}$/D', $nomor)) {
+        if (! preg_match('/^(628[0-9]{7,12}|[0-9]{10,20}@lid)$/D', $nomor)) {
             return 'Nomor HP tidak valid.';
         }
 

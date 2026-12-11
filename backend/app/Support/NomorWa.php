@@ -20,4 +20,17 @@ class NomorWa
 
         return $angka;
     }
+
+    /**
+     * Identitas pengirim webhook. Akun WA berbasis LID mengirim "123456789012345@lid", bukan nomor HP, dan
+     * LID tidak bisa dipetakan ke nomor; jadi LID disimpan apa adanya dan gateway membalas ke JID yang sama.
+     */
+    public static function idPengirim(string $dari): string
+    {
+        if (preg_match('/^(\d{10,20})@lid$/D', trim($dari), $m)) {
+            return $m[1].'@lid';
+        }
+
+        return self::normalisasi($dari);
+    }
 }
