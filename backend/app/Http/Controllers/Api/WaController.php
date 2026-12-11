@@ -6,11 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Models\Absensi;
 use App\Models\Jamaah;
 use App\Models\Kegiatan;
+use App\Models\Kelompok;
+use App\Models\KoordinatorWa;
 use App\Models\Setting;
+use App\Support\BotLaporanWa;
+use App\Support\NomorWa;
 use App\Support\WaGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class WaController extends Controller
@@ -31,10 +37,8 @@ class WaController extends Controller
 
     /**
      * Webhook dari WA Gateway (D:\Projects\wa) — event "message.received".
-     * Pesan berawalan "izin " (case-insensitive) diproses sebagai izin; pesan teks lain
-     * dibalas panduan format supaya jamaah (termasuk yang lanjut usia) langsung paham caranya.
      */
-    public function webhook(Request $request): JsonResponse
+    public function webhook(Request $request, BotLaporanWa $bot): JsonResponse
     {
         $data = $request->validate([
             'event' => ['required', 'string'],
@@ -43,22 +47,66 @@ class WaController extends Controller
             'message' => ['nullable', 'string'],
         ]);
 
-        // event=test (tombol "Test" di dashboard gateway) tidak kirim 'from'
-        if ($data['event'] !== 'message.received' || ! $data['from'] || ($data['type'] ?? 'text') !== 'text') {
+        $dari = $data['from'] ?? null;
+        if ($data['event'] !== 'message.received' || ! $dari || ($data['type'] ?? 'text') !== 'text'
+            || filled($request->input('group'))) {
             return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
 
-        // Nama boleh kosong ("izin sakit" / "izin") kalau nomor pengirim sudah terdaftar.
-        if (! preg_match('/^izin\b\s*(.*)/is', trim($data['message'] ?? ''), $m)) {
-            $this->balas($data['from'], self::FORMAT_BANTUAN);
-
-            return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
+        $id = $request->input('message_id');
+        if ((is_string($id) || is_int($id)) && filled($id)
+            && ! Cache::add('wa:pesan:'.hash('sha256', (string) $id), true, 600)) {
+            return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
 
-        $balasan = $this->prosesIzin(trim($m[1]), $data['from']);
-        $this->balas($data['from'], $balasan);
+        $pesan = trim($data['message'] ?? '');
+        if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
+            $balasan = $this->prosesIzin(trim($m[1]), $dari);
+        } else {
+            $nomor = NomorWa::normalisasi($dari);
+            // Saklar bot mati = persis seperti sebelum fitur ini: tanpa daftar KODE, tanpa baris tambahan.
+            $botAktif = Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1';
+            if ($botAktif && preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
+                $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1] ?? '')));
+            } elseif ($botAktif && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
+                $balasan = $bot->balas($koordinator, $pesan);
+            } else {
+                $this->balas($dari, self::FORMAT_BANTUAN.($botAktif ? "\nKoordinator kelompok? Kirim: daftar KODE" : ''));
+
+                return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
+            }
+        }
+
+        $this->balas($dari, $balasan);
 
         return response()->json(['success' => true, 'message' => $balasan]);
+    }
+
+    private function daftarKoordinator(string $nomor, string $kode): string
+    {
+        $kodeSalah = 'Kode daftar tidak dikenal atau sudah kedaluwarsa. Minta kode baru ke pengurus desa.';
+        if (! preg_match('/^[A-Z0-9]{6}$/D', $kode)) {
+            return $kodeSalah;
+        }
+        if (! preg_match('/^628[0-9]{7,12}$/D', $nomor)) {
+            return 'Nomor HP tidak valid.';
+        }
+
+        return DB::transaction(function () use ($nomor, $kode, $kodeSalah) {
+            $kelompok = Kelompok::where('kode_daftar', $kode)->lockForUpdate()->first();
+            if (! $kelompok || $kelompok->kode_daftar_kedaluwarsa_at?->lte(now())) {
+                return $kodeSalah;
+            }
+
+            $koordinator = KoordinatorWa::firstOrCreate(
+                ['kelompok_id' => $kelompok->id, 'no_hp' => $nomor],
+                ['nama' => 'Koordinator'],
+            );
+
+            return $koordinator->wasRecentlyCreated
+                ? "✅ Nomor ini terdaftar sebagai koordinator *{$kelompok->nama}*. Ketik *menu* untuk mulai."
+                : "Nomor ini sudah terdaftar di *{$kelompok->nama}*. Ketik *menu*.";
+        });
     }
 
     /**
@@ -127,8 +175,8 @@ class WaController extends Controller
         activity()
             ->performedOn($jamaah)
             ->withProperties([
-                'nomor_pengirim' => $this->nomorWa($dari),
-                'asal_nomor' => $this->nomorWa((string) $jamaah->no_hp) === $this->nomorWa($dari)
+                'nomor_pengirim' => NomorWa::normalisasi($dari),
+                'asal_nomor' => NomorWa::normalisasi((string) $jamaah->no_hp) === NomorWa::normalisasi($dari)
                     ? 'nomor sendiri'
                     : 'nomor orang lain',
                 'kegiatan' => $kegiatans->pluck('nama')->implode(', '),
@@ -187,14 +235,14 @@ class WaController extends Controller
      */
     private function beriTahuJamaah(Jamaah $jamaah, string $dari, Collection $kegiatans, string $keterangan): void
     {
-        $tujuan = $this->nomorWa((string) $jamaah->no_hp);
+        $tujuan = NomorWa::normalisasi((string) $jamaah->no_hp);
 
         if ($tujuan === '' && $jamaah->kepala_keluarga_id) {
-            $tujuan = $this->nomorWa((string) Jamaah::find($jamaah->kepala_keluarga_id)?->no_hp);
+            $tujuan = NomorWa::normalisasi((string) Jamaah::find($jamaah->kepala_keluarga_id)?->no_hp);
         }
 
         // Tujuan sama dengan pengirim: dia sendiri yang kirim, tidak perlu dikabari
-        if ($tujuan === '' || $tujuan === $this->nomorWa($dari)) {
+        if ($tujuan === '' || $tujuan === NomorWa::normalisasi($dari)) {
             return;
         }
 
@@ -328,7 +376,7 @@ class WaController extends Controller
      */
     private function jamaahDariNomor(string $dari): Collection
     {
-        $nomor = $this->nomorWa($dari);
+        $nomor = NomorWa::normalisasi($dari);
 
         if ($nomor === '') {
             return collect();
@@ -337,31 +385,14 @@ class WaController extends Controller
         $aktif = Jamaah::where('aktif', true)
             ->get(['id', 'nama_lengkap', 'nama_panggilan', 'kelompok_id', 'no_hp', 'kepala_keluarga_id']);
 
-        $pemilik = $aktif->filter(fn ($j) => $this->nomorWa((string) $j->no_hp) === $nomor);
+        $pemilik = $aktif->filter(fn ($j) => NomorWa::normalisasi((string) $j->no_hp) === $nomor);
         $idPemilik = $pemilik->pluck('id');
 
         $diwakili = $aktif->filter(fn ($j) => $j->kepala_keluarga_id
             && $idPemilik->contains($j->kepala_keluarga_id)
-            && $this->nomorWa((string) $j->no_hp) === '');
+            && NomorWa::normalisasi((string) $j->no_hp) === '');
 
         return $pemilik->concat($diwakili)->unique('id')->values();
     }
 
-    /** Samakan format nomor: "0822-3652-1712", "+62 822 3652 1712", "6282236521712@s.whatsapp.net" → "6282236521712". */
-    private function nomorWa(string $nomor): string
-    {
-        $angka = preg_replace('/\D/', '', $nomor);
-
-        if ($angka === '' || strlen($angka) < 9) {
-            return '';
-        }
-        if (str_starts_with($angka, '0')) {
-            return '62' . ltrim($angka, '0');
-        }
-        if (str_starts_with($angka, '8')) {
-            return '62' . $angka;
-        }
-
-        return $angka;
-    }
 }

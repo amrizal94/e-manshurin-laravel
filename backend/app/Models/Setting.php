@@ -31,6 +31,22 @@ class Setting extends Model
 
     public const KOORDINAT = 'koordinat';
 
+    public const BOT_WA_AKTIF = 'bot_wa_aktif';
+
+    public const PENGINGAT_AKTIF = 'pengingat_aktif';
+
+    public const PENGINGAT_TANGGAL = 'pengingat_tanggal';
+
+    public const PENGINGAT_JAM = 'pengingat_jam';
+
+    public const BATAS_LAPOR_TGL = 'batas_lapor_tgl';
+
+    public const PENGINGAT_TEKS = 'pengingat_teks';
+
+    public const PENGINGAT_TEKS_AKHIR = 'pengingat_teks_akhir';
+
+    public const PENGINGAT_NOMOR_UJI = 'pengingat_nomor_uji';
+
     public const DEFAULT_WA_REPLY_TEMPLATE = 'Terima kasih {nama}, izin Anda pada kegiatan "{kegiatan}" tercatat: {keterangan}';
 
     /**
@@ -55,6 +71,14 @@ class Setting extends Model
         // Dipakai kiosk menghitung waktu sholat di perangkatnya sendiri. Bawaannya Kediri;
         // selisih beberapa kilometer tidak mengubah menitnya, jadi tidak perlu presisi.
         self::KOORDINAT => '-7.8166,112.0114',
+        self::BOT_WA_AKTIF => '0',
+        self::PENGINGAT_AKTIF => '0',
+        self::PENGINGAT_TANGGAL => '1,3,4',
+        self::PENGINGAT_JAM => '08:00',
+        self::BATAS_LAPOR_TGL => '3',
+        self::PENGINGAT_TEKS => 'Assalamualaikum 🙏 Kelompok *{kelompok}* belum melapor bulan {bulan}. Batas lapor tgl {batas}. Balas *1* untuk mulai.',
+        self::PENGINGAT_TEKS_AKHIR => 'Pengingat terakhir 🙏 Laporan {bulan} kelompok *{kelompok}* belum masuk. Balas *1* untuk mengisi sekarang.',
+        self::PENGINGAT_NOMOR_UJI => '',
     ];
 
     public static function get(string $key, ?string $default = null): ?string

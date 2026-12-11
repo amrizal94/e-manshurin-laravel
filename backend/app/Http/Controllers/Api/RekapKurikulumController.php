@@ -138,7 +138,7 @@ class RekapKurikulumController extends Controller
     /** Angka bulan dari laporan_bulanans + status lapor per baris. */
     private function hitungBulan($baris, array $kelompokIds, Carbon $awal, ?string $jenjang)
     {
-        $laporan = LaporanBulanan::whereIn('kelompok_id', $kelompokIds)->whereDate('bulan', $awal->toDateString())
+        $laporan = LaporanBulanan::whereIn('kelompok_id', $kelompokIds)->untukBulan($awal)
             ->when($jenjang, fn ($q) => $q->where('jenjang', $jenjang))
             ->get(['kelompok_id', 'jenjang', 'jumlah_santri', 'rata_hadir', 'persen_materi', 'nilai_rata', 'jumlah_tuntas'])
             ->groupBy('kelompok_id');

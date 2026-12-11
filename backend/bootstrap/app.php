@@ -13,6 +13,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Baris kosong di awal tempelan tetap dihitung dalam nomor baris galat.
+        $middleware->trimStrings(except: [
+            fn (Request $request) => $request->is('api/koordinator-wa/tempel'),
+        ]);
         $middleware->alias([
             'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
             'wa.webhook' => \App\Http\Middleware\VerifyWaWebhookSignature::class,

@@ -72,6 +72,17 @@ const KARTU = [
   },
 ] as const;
 
+const BOT_WA = [
+  { key: "bot_wa_aktif", judul: "Bot percakapan", tipe: "checkbox" },
+  { key: "pengingat_aktif", judul: "Pengingat terjadwal", tipe: "checkbox" },
+  { key: "pengingat_tanggal", judul: "Tanggal pengingat", tipe: "text", catatan: "Tanggal 1–28, dipisah koma. Tanggal terbesar memakai teks terakhir." },
+  { key: "pengingat_jam", judul: "Jam pengingat (waktu lokal)", tipe: "time" },
+  { key: "batas_lapor_tgl", judul: "Tanggal batas lapor", tipe: "number" },
+  { key: "pengingat_teks", judul: "Teks pengingat", tipe: "textarea" },
+  { key: "pengingat_teks_akhir", judul: "Teks pengingat terakhir", tipe: "textarea" },
+  { key: "pengingat_nomor_uji", judul: "Nomor WA uji", tipe: "tel", catatan: "Kosongkan untuk mengirim ke koordinator. Jika diisi, satu pesan per kelompok dikirim ke nomor uji." },
+] as const;
+
 export default function PengaturanPage() {
   useRoleGuard(["super_admin", "admin"]);
   const [isi, setIsi] = useState<Record<string, string>>({});
@@ -108,12 +119,66 @@ export default function PengaturanPage() {
     }
   }
 
+  function tombolSimpan(key: string) {
+    return (
+      <button
+        onClick={() => simpan(key)}
+        disabled={menyimpan === key || isi[key] === undefined}
+        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+      >
+        {menyimpan === key ? "Menyimpan..." : "Simpan"}
+      </button>
+    );
+  }
+
   return (
     <div className="max-w-xl space-y-4">
       <h2 className="text-xl font-bold text-gray-900">Pengaturan</h2>
 
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
       {pesan && <p className="rounded bg-emerald-50 p-2 text-sm text-emerald-700">{pesan}</p>}
+
+      <section aria-labelledby="bot-wa" className="space-y-4 rounded-xl border border-gray-200 bg-white p-4">
+        <h3 id="bot-wa" className="text-sm font-semibold text-gray-900">Bot laporan WA</h3>
+        {BOT_WA.map((setelan) => {
+          const { key, judul, tipe } = setelan;
+          const ubah = (value: string) => setIsi((s) => ({ ...s, [key]: value }));
+          const input = {
+            id: key,
+            value: isi[key] ?? "",
+            onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => ubah(e.target.value),
+            className: "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none",
+          };
+
+          return (
+            <div key={key} className="space-y-2 border-t border-gray-100 pt-3">
+              {tipe === "checkbox" ? (
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                  <input type="checkbox" role="switch" checked={isi[key] === "1"} disabled={isi[key] === undefined}
+                    onChange={(e) => ubah(e.target.checked ? "1" : "0")} />
+                  {judul}
+                </label>
+              ) : (
+                <>
+                  <label htmlFor={key} className="block text-sm font-medium text-gray-900">{judul}</label>
+                  {"catatan" in setelan && <p className="text-xs text-gray-500">{setelan.catatan}</p>}
+                  {tipe === "textarea" ? (
+                    <>
+                      <p className="text-xs text-gray-500">
+                        Wajib memuat <code>{"{kelompok}"}</code> dan <code>{"{bulan}"}</code>. Tanggal batas lapor tersedia sebagai <code>{"{batas}"}</code>.
+                      </p>
+                      <textarea {...input} rows={3} maxLength={500} />
+                    </>
+                  ) : (
+                    <input {...input} type={tipe} min={tipe === "number" ? 1 : undefined} max={tipe === "number" ? 28 : undefined} />
+                  )}
+                </>
+              )}
+              {tombolSimpan(key)}
+            </div>
+          );
+        })}
+      </section>
 
       {KARTU.map((kartu) => (
         <div key={kartu.key} className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
@@ -139,13 +204,7 @@ export default function PengaturanPage() {
           />
 
           <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => simpan(kartu.key)}
-              disabled={menyimpan === kartu.key}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {menyimpan === kartu.key ? "Menyimpan..." : "Simpan"}
-            </button>
+            {tombolSimpan(kartu.key)}
 
             {/* Teks ini tidak pernah dibaca mata, cuma didengar: koma yang kurang atau
                 istilah yang dilafalkan aneh hanya ketahuan dengan mendengarkannya. */}

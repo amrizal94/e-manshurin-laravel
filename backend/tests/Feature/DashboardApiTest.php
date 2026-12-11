@@ -7,6 +7,8 @@ use App\Models\Desa;
 use App\Models\Jamaah;
 use App\Models\Kegiatan;
 use App\Models\Kelompok;
+use App\Models\LaporanBulanan;
+use App\Support\SimpanLaporanBulanan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -46,6 +48,42 @@ class DashboardApiTest extends TestCase
         $this->assertSame(2, $response->json('data.jumlah_kelompok'));
         $this->assertNull($response->json('data.jumlah_desa'));
         $this->assertSame(2, $response->json('data.per_kategori_usia.remaja.L'));
+    }
+
+    public function test_status_laporan_bulan_lalu_mengikuti_zona_cakupan_dan_desa(): void
+    {
+        config(['app.zona_lokal' => 'Asia/Jakarta']);
+        $this->travelTo(Carbon::parse('2026-12-31 18:00:00', 'UTC'));
+        $role = Role::findOrCreate('admin');
+        $daerah = Daerah::create(['nama' => 'Daerah Rekaan']);
+        $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Rekaan']);
+        $sudah = Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Sudah Rekaan']);
+        $belum = Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Belum Rekaan']);
+
+        $luar = Daerah::create(['nama' => 'Daerah Luar Rekaan']);
+        $desaLuar = Desa::create(['daerah_id' => $luar->id, 'nama' => 'Desa Luar Rekaan']);
+        Kelompok::create(['desa_id' => $desaLuar->id, 'nama' => 'Kelompok Luar Rekaan']);
+        foreach (['PUTRA', 'PUTRI'] as $nama) {
+            $desaKhusus = Desa::create(['daerah_id' => $daerah->id, 'nama' => $nama]);
+            Kelompok::create(['desa_id' => $desaKhusus->id, 'nama' => 'Kelompok Rekaan '.$nama]);
+        }
+
+        $simpan = new SimpanLaporanBulanan;
+        $isi = [
+            'guru_nama' => 'Guru Rekaan', 'jumlah_santri' => 1, 'pertemuan_terlaksana' => 1,
+            'rata_hadir' => 1, 'kendala' => LaporanBulanan::KENDALA[0],
+        ];
+        $simpan->simpan($sudah->id, 'caberawit_1', Carbon::parse('2026-12-01'), $isi, null);
+        $simpan->simpan($sudah->id, 'caberawit_2', Carbon::parse('2026-12-01'), $isi, null);
+        $simpan->simpan($belum->id, 'caberawit_1', Carbon::parse('2027-01-01'), $isi, null);
+
+        $admin = User::factory()->create(['daerah_id' => $daerah->id]);
+        $admin->assignRole($role);
+        $this->actingAs($admin)->getJson('/api/dashboard')->assertOk()
+            ->assertJsonPath('data.laporan_bulanan.bulan', '2026-12')
+            ->assertJsonPath('data.laporan_bulanan.sudah', 1)
+            ->assertJsonPath('data.laporan_bulanan.belum', 1)
+            ->assertJsonPath('data.laporan_bulanan.kelompok_belum', [['id' => $belum->id, 'nama' => $belum->nama]]);
     }
 
     public function test_angka_orang_dihitung_dari_jamaah_aktif_saja(): void

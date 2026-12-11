@@ -1,0 +1,418 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Jamaah;
+use App\Models\Kelompok;
+use App\Models\KoordinatorWa;
+use App\Models\Setting;
+use App\Models\LaporanBulanan;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+
+class BotLaporanWa
+{
+    private const ISIAN = [
+        1 => ['guru_nama', 'Guru'],
+        2 => ['jumlah_santri', 'Santri'],
+        3 => ['pertemuan_terlaksana', 'Pertemuan'],
+        4 => ['rata_hadir', 'Rata hadir'],
+        5 => ['persen_materi', 'Materi'],
+        6 => ['nilai_rata', 'Nilai rata'],
+        7 => ['jumlah_tuntas', 'Tuntas'],
+        8 => ['lulus_munaqosah', 'Lulus munaqosah'],
+        9 => ['kendala', 'Kendala'],
+        10 => ['uraian', 'Uraian'],
+        11 => ['tindak_lanjut', 'Tindak lanjut'],
+    ];
+
+    public function __construct(private SimpanLaporanBulanan $simpan) {}
+
+    public function balas(KoordinatorWa $koordinator, string $pesan): string
+    {
+        $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
+        $kunci = 'wa:laporan:'.hash_hmac('sha256', $koordinator->no_hp, config('app.key'));
+
+        return Cache::lock($kunci.':lock', 15)->block(5,
+            fn () => $this->proses($koordinator, $kelompok, $kunci, $pesan));
+    }
+
+    private function proses(KoordinatorWa $koordinator, Kelompok $kelompok, string $kunci, string $pesan): string
+    {
+        $sesi = Cache::get($kunci, []);
+        $perintah = strtolower($pesan);
+
+        if ($perintah === 'batal') {
+            Cache::forget($kunci);
+
+            return 'Sesi dibatalkan. Ketik *menu* untuk mulai.';
+        }
+
+        $sesiBaru = ($sesi['koordinator'] ?? null) !== $koordinator->id;
+        if ($sesiBaru) {
+            // Angka menu juga bisa langsung dikirim, misalnya setelah menerima pengingat.
+            $perintah = in_array($perintah, ['1', '2', '3'], true) ? $perintah : 'menu';
+        }
+        if ($perintah === 'menu' || $sesiBaru) {
+            $sesi = ['koordinator' => $koordinator->id, 'langkah' => 'menu'];
+        }
+
+        $balasan = $perintah === 'menu' ? $this->menu($kelompok) : match ($sesi['langkah']) {
+            'menu' => $this->pilihMenu($kelompok, $sesi, $perintah),
+            'bulan' => $this->pilihBulan($kelompok, $sesi, $perintah),
+            'jenjang' => $this->pilihJenjang($kelompok, $sesi, $perintah),
+            'timpa' => $perintah === 'ya'
+                ? $this->mulaiIsian($kelompok, $sesi)
+                : $this->galat($this->konfirmasiTimpa($sesi), 'Balas *ya* atau *menu*.'),
+            'isian' => $this->isi($kelompok, $sesi, $pesan),
+            'ringkasan' => $this->periksa($kelompok, $sesi, $perintah),
+            'lanjut' => $this->lanjut($kelompok, $sesi, $perintah),
+        };
+        Cache::put($kunci, $sesi, 30 * 60);
+
+        return $balasan;
+    }
+
+    private function menu(Kelompok $kelompok): string
+    {
+        return "Assalamualaikum 🙏 *E-Manshurin*\nKelompok: *{$kelompok->nama}*\n\n"
+            ."Balas angka:\n1. Lapor bulanan\n2. Revisi laporan\n3. Rekap kelompok saya";
+    }
+
+    private function pilihMenu(Kelompok $kelompok, array &$sesi, string $pesan): string
+    {
+        if (! in_array($pesan, ['1', '2', '3'], true)) {
+            return $this->galat($this->menu($kelompok), 'Balas dengan angka 1 sampai 3.');
+        }
+
+        $sekarang = now(config('app.zona_lokal'))->startOfMonth();
+        $sesi['bulan_ini'] = $sekarang->format('Y-m');
+        $sesi['bulan'] = $sekarang->subMonth()->format('Y-m');
+        if ($pesan === '3') {
+            return $this->rekap($kelompok, $this->bulan($sesi));
+        }
+
+        $sesi['revisi'] = $pesan === '2';
+        $sesi['langkah'] = 'bulan';
+
+        return $this->pertanyaanBulan($sesi);
+    }
+
+    private function pertanyaanBulan(array $sesi): string
+    {
+        $lalu = $this->namaBulan($this->bulan($sesi));
+        $ini = $this->namaBulan($this->bulan(['bulan' => $sesi['bulan_ini']]));
+
+        $batas = Setting::get(Setting::BATAS_LAPOR_TGL, Setting::BAWAAN[Setting::BATAS_LAPOR_TGL]);
+
+        return "📅 Laporan bulan apa? (batas lapor tgl {$batas})\n"
+            ."1. {$lalu} (bulan lalu)\n2. {$ini} (bulan ini)";
+    }
+
+    private function pilihBulan(Kelompok $kelompok, array &$sesi, string $pesan): string
+    {
+        if (! in_array($pesan, ['1', '2'], true)) {
+            return $this->galat($this->pertanyaanBulan($sesi), 'Balas dengan angka 1 atau 2.');
+        }
+
+        if ($pesan === '2') {
+            $sesi['bulan'] = $sesi['bulan_ini'];
+        }
+
+        return $this->daftarJenjang($kelompok, $sesi, $this->laporan($kelompok, $this->bulan($sesi)));
+    }
+
+    private function daftarJenjang(Kelompok $kelompok, array &$sesi, Collection $laporan): string
+    {
+        $bulan = $this->namaBulan($this->bulan($sesi));
+        if ($sesi['revisi'] && $laporan->isEmpty()) {
+            $sesi['langkah'] = 'lanjut';
+
+            return "Belum ada laporan bulan {$bulan} untuk dikoreksi. Balas *1* untuk mulai lapor.";
+        }
+
+        $sesi['langkah'] = 'jenjang';
+        $baris = ["📚 *{$kelompok->nama} · {$bulan}*", 'Pilih jenjang (balas angka 1-17):'];
+        foreach (array_keys(Jamaah::JENJANG) as $i => $jenjang) {
+            $ada = $laporan->has($jenjang);
+            if (! $sesi['revisi'] || $ada) {
+                $baris[] = ($i + 1).'. '.Jamaah::JENJANG[$jenjang].($ada ? ' ✅' : '');
+            }
+        }
+
+        return implode("\n", $baris);
+    }
+
+    private function pilihJenjang(Kelompok $kelompok, array &$sesi, string $pesan): string
+    {
+        $laporan = $this->laporan($kelompok, $this->bulan($sesi));
+        $jenjang = ctype_digit($pesan) ? (array_keys(Jamaah::JENJANG)[(int) $pesan - 1] ?? null) : null;
+        if (! $jenjang || ($sesi['revisi'] && ! $laporan->has($jenjang))) {
+            return $this->galat($this->daftarJenjang($kelompok, $sesi, $laporan), 'Balas dengan angka dari daftar.');
+        }
+
+        $sesi['jenjang'] = $jenjang;
+        if ($sesi['revisi']) {
+            $sesi['data'] = $laporan[$jenjang]->only(array_column($this->isian($sesi), 0));
+            $sesi['langkah'] = 'ringkasan';
+
+            return $this->ringkasan($kelompok, $sesi);
+        }
+
+        if ($laporan->has($jenjang)) {
+            $sesi['langkah'] = 'timpa';
+
+            return $this->konfirmasiTimpa($sesi);
+        }
+
+        return $this->mulaiIsian($kelompok, $sesi);
+    }
+
+    private function konfirmasiTimpa(array $sesi): string
+    {
+        $jenjang = Jamaah::JENJANG[$sesi['jenjang']];
+        $bulan = $this->namaBulan($this->bulan($sesi));
+
+        return "⚠️ Laporan *{$jenjang}* bulan {$bulan} sudah ada. Isi ulang dan timpa?\nBalas *ya* atau *menu*.";
+    }
+
+    private function mulaiIsian(Kelompok $kelompok, array &$sesi): string
+    {
+        $sesi['langkah'] = 'isian';
+        $sesi['nomor'] = 1;
+        $sesi['ubah'] = false;
+        $sesi['data'] = [];
+        $sesi['usulan'] = SimpanLaporanBulanan::usulan($kelompok->id, $sesi['jenjang'], $this->bulan($sesi));
+
+        return $this->pertanyaan($sesi);
+    }
+
+    private function pertanyaan(array $sesi): string
+    {
+        $isian = $this->isian($sesi);
+        $nomor = $sesi['nomor'];
+        $urutan = array_search($nomor, array_keys($isian), true) + 1;
+        $total = count($isian);
+        $jenjang = Jamaah::JENJANG[$sesi['jenjang']];
+        $santri = $sesi['data']['jumlah_santri'] ?? 0;
+        $usulan = $sesi['usulan'] ?? [];
+        $teks = match ($nomor) {
+            1 => "Nama guru/pengajar *{$jenjang}*?",
+            2 => "Jumlah santri *{$jenjang}*?".(isset($usulan['jumlah_santri'])
+                ? " (usulan sistem: {$usulan['jumlah_santri']} — balas angka itu bila sama)" : ''),
+            3 => 'Berapa kali pertemuan terlaksana bulan ini?',
+            4 => "Rata-rata santri hadir tiap pertemuan, berapa orang? (tidak boleh lebih dari {$santri})",
+            5 => 'Persen materi tercapai? (0-100, balas - bila belum ada)',
+            6 => 'Nilai rata-rata santri? (0-100, balas - bila belum ada)'.(isset($usulan['nilai_rata'])
+                ? " [usulan dari aplikasi: {$usulan['nilai_rata']}]" : ''),
+            7 => 'Berapa santri yang tuntas? (balas - bila belum ada)'.(isset($usulan['jumlah_tuntas'])
+                ? " [usulan: {$usulan['jumlah_tuntas']}]" : ''),
+            8 => 'Berapa santri lulus munaqosah?',
+            9 => "Kendala utama? Balas angka:\n".collect(LaporanBulanan::KENDALA)
+                ->map(fn ($kendala, $i) => ($i + 1).' '.str_replace(' / ', '/', $kendala))->implode(' · '),
+            10 => 'Uraian singkat kendala/kegiatan? (balas - bila kosong; maks 2000 huruf)',
+            11 => 'Tindak lanjut yang direncanakan? (balas - bila kosong)',
+        };
+
+        if ($sesi['revisi']) {
+            $nilai = $this->nilaiTampil($sesi['data'][$isian[$nomor][0]] ?? null);
+            $teks .= " (sekarang: {$nilai}, balas titik . untuk tetap)";
+        }
+
+        return "[{$urutan}/{$total}] {$teks}";
+    }
+
+    private function isi(Kelompok $kelompok, array &$sesi, string $pesan): string
+    {
+        $nomor = $sesi['nomor'];
+        $isian = $this->isian($sesi);
+        $kolom = $isian[$nomor][0];
+
+        if (! ($sesi['revisi'] && $pesan === '.')) {
+            [$nilai, $galat] = $this->validasi($sesi, $pesan);
+            if ($galat !== null) {
+                return $this->galat($this->pertanyaan($sesi), $galat);
+            }
+            $sesi['data'][$kolom] = $nilai;
+        }
+
+        $urutan = array_keys($isian);
+        $berikut = $urutan[array_search($nomor, $urutan, true) + 1] ?? null;
+        if (! $sesi['ubah'] && $berikut !== null) {
+            $sesi['nomor'] = $berikut;
+
+            return $this->pertanyaan($sesi);
+        }
+
+        $sesi['langkah'] = 'ringkasan';
+
+        return $this->ringkasan($kelompok, $sesi);
+    }
+
+    private function validasi(array $sesi, string $pesan): array
+    {
+        $nomor = $sesi['nomor'];
+        if (in_array($nomor, [5, 6, 7, 10, 11], true) && $pesan === '-') {
+            return [null, null];
+        }
+
+        if (in_array($nomor, [1, 10, 11], true)) {
+            $maks = $nomor === 1 ? 255 : 2000;
+
+            return [$pesan, $pesan !== '' && mb_strlen($pesan) <= $maks
+                ? null : "Isi teks paling banyak {$maks} huruf."];
+        }
+
+        $maks = match ($nomor) {
+            2 => 1000,
+            4, 7, 8 => $sesi['data']['jumlah_santri'],
+            9 => 11,
+            default => 100,
+        };
+        $min = $nomor === 9 ? 1 : 0;
+        $desimal = in_array($nomor, [4, 5, 6], true);
+        $format = $desimal ? '/^\d+(?:[.,]\d+)?$/D' : '/^\d+$/D';
+        $nilai = str_replace(',', '.', $pesan);
+        if (! preg_match($format, $pesan) || $nilai < $min || $nilai > $maks) {
+            return [null, "Balas dengan angka {$min} sampai {$maks}."];
+        }
+
+        return [match (true) {
+            $nomor === 9 => LaporanBulanan::KENDALA[(int) $nilai - 1],
+            $desimal => (float) $nilai,
+            default => (int) $nilai,
+        }, null];
+    }
+
+    private function ringkasan(Kelompok $kelompok, array $sesi): string
+    {
+        $jenjang = Jamaah::JENJANG[$sesi['jenjang']];
+        $bulan = $this->namaBulan($this->bulan($sesi));
+        $baris = ['📝 *Periksa dulu*', "{$kelompok->nama} · {$jenjang} · {$bulan}"];
+        foreach ($this->isian($sesi) as $nomor => [$kolom, $label]) {
+            $nilai = $this->nilaiTampil($sesi['data'][$kolom] ?? null);
+            $baris[] = "{$nomor} {$label}: {$nilai}".($nomor === 5 && $nilai !== '-' ? '%' : '');
+        }
+
+        return implode("\n", $baris)
+            ."\n\nBalas *ya* untuk kirim, *ubah N* untuk memperbaiki isian nomor N, atau *batal*.";
+    }
+
+    private function periksa(Kelompok $kelompok, array &$sesi, string $pesan): string
+    {
+        if (preg_match('/^ubah\s+(\d+)$/D', $pesan, $m) && isset($this->isian($sesi)[(int) $m[1]])) {
+            $sesi['nomor'] = (int) $m[1];
+            $sesi['ubah'] = true;
+            $sesi['langkah'] = 'isian';
+
+            return $this->pertanyaan($sesi);
+        }
+
+        if ($pesan !== 'ya') {
+            return $this->galat($this->ringkasan($kelompok, $sesi), 'Balas *ya*, *ubah N*, atau *batal*.');
+        }
+
+        // Jumlah santri bisa dikurangi lewat "ubah 2" setelah jawaban lain terisi.
+        foreach ([4, 7, 8] as $nomor) {
+            $kolom = self::ISIAN[$nomor][0];
+            if (($sesi['data'][$kolom] ?? 0) > $sesi['data']['jumlah_santri']) {
+                $label = self::ISIAN[$nomor][1];
+
+                return $this->galat($this->ringkasan($kelompok, $sesi),
+                    "{$label} melebihi jumlah santri. Balas *ubah {$nomor}* untuk memperbaiki.");
+            }
+        }
+
+        $bulan = $this->bulan($sesi);
+        $this->simpan->simpan($kelompok->id, $sesi['jenjang'], $bulan, $sesi['data'], null);
+        $jenjang = Jamaah::JENJANG[$sesi['jenjang']];
+        $namaBulan = $this->namaBulan($bulan);
+        $belum = array_diff_key(Jamaah::JENJANG, $this->laporan($kelompok, $bulan)->all());
+        $sesi = ['koordinator' => $sesi['koordinator'], 'bulan' => $sesi['bulan'], 'langkah' => 'lanjut'];
+
+        return "✅ Laporan *{$jenjang}* {$namaBulan} tersimpan. Jazakumullah khoiron 🙏\n"
+            .'Lapor jenjang lain? Balas *1* (ya) atau *menu*.'
+            .($belum ? "\nBelum dilapor: ".implode(', ', $belum) : '');
+    }
+
+    private function lanjut(Kelompok $kelompok, array &$sesi, string $pesan): string
+    {
+        $bulan = $this->bulan($sesi);
+        if ($pesan !== '1') {
+            $pertanyaan = ($sesi['revisi'] ?? false)
+                ? 'Belum ada laporan bulan '.$this->namaBulan($bulan).' untuk dikoreksi. Balas *1* untuk mulai lapor.'
+                : 'Lapor jenjang lain? Balas *1* (ya) atau *menu*.';
+
+            return $this->galat($pertanyaan, 'Balas *1* atau *menu*.');
+        }
+
+        $sesi['revisi'] = false;
+
+        return $this->daftarJenjang($kelompok, $sesi, $this->laporan($kelompok, $bulan));
+    }
+
+    private function rekap(Kelompok $kelompok, Carbon $bulan): string
+    {
+        $laporan = $this->laporan($kelompok, $bulan);
+        $aktif = Jamaah::where('kelompok_id', $kelompok->id)->where('aktif', true)
+            ->whereIn('jenjang', array_keys(Jamaah::JENJANG))->distinct()->pluck('jenjang');
+        $jenjangAktif = array_intersect_key(Jamaah::JENJANG, array_fill_keys($aktif->all(), true));
+        if ($jenjangAktif === []) {
+            $jenjangAktif = array_intersect_key(Jamaah::JENJANG, $laporan->all());
+        }
+
+        $baris = ["📊 *{$kelompok->nama} · ".$this->namaBulan($bulan).'*'];
+        foreach (array_intersect_key(Jamaah::JENJANG, $laporan->all()) as $kode => $jenjang) {
+            $l = $laporan[$kode];
+            $materi = $l->persen_materi === null ? '-' : $this->nilaiTampil($l->persen_materi).'%';
+            $baris[] = "✅ {$jenjang}: hadir ".$this->nilaiTampil($l->rata_hadir)."/{$l->jumlah_santri}, materi {$materi}";
+        }
+
+        $belum = array_diff_key($jenjangAktif, $laporan->all());
+        if ($belum) {
+            $baris[] = '❌ Belum lapor: '.implode(', ', $belum);
+        }
+        $baris[] = 'Terlapor '.(count($jenjangAktif) - count($belum)).' dari '.count($jenjangAktif).' jenjang aktif.';
+
+        return implode("\n", $baris);
+    }
+
+    private function laporan(Kelompok $kelompok, Carbon $bulan): Collection
+    {
+        return $kelompok->laporanBulanan()->untukBulan($bulan)->get()->keyBy('jenjang');
+    }
+
+    private function isian(array $sesi): array
+    {
+        return in_array($this->bulan($sesi)->month, [6, 12], true)
+            ? self::ISIAN : array_diff_key(self::ISIAN, [8 => true]);
+    }
+
+    private function bulan(array $sesi): Carbon
+    {
+        return Carbon::createFromFormat('!Y-m', $sesi['bulan'], config('app.zona_lokal'));
+    }
+
+    private function namaBulan(Carbon $bulan): string
+    {
+        return $bulan->locale('id')->translatedFormat('F Y');
+    }
+
+    private function nilaiTampil(mixed $nilai): string
+    {
+        if ($nilai === null || $nilai === '') {
+            return '-';
+        }
+
+        // Kolom desimal terbaca "15.00": buang nol di belakang koma, dan pakai koma seperti ketikan koordinator.
+        return is_numeric($nilai) && str_contains((string) $nilai, '.')
+            ? str_replace('.', ',', rtrim(rtrim((string) $nilai, '0'), '.'))
+            : (string) $nilai;
+    }
+
+    private function galat(string $pertanyaan, string $galat): string
+    {
+        return "Belum terbaca 🙏 {$galat}\n\n{$pertanyaan}";
+    }
+}

@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\JadwalRutinController;
 use App\Http\Controllers\Api\JamaahController;
 use App\Http\Controllers\Api\KegiatanController;
 use App\Http\Controllers\Api\KelompokController;
+use App\Http\Controllers\Api\KoordinatorWaController;
 use App\Http\Controllers\Api\LaporanBulananController;
 use App\Http\Controllers\Api\PenilaianController;
 use App\Http\Controllers\Api\RekapController;
@@ -34,6 +35,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:super_admin|admin')->group(function () {
         Route::apiResource('daerahs', DaerahController::class)->except('show');
         Route::apiResource('desas', DesaController::class)->except('show');
+        Route::post('/koordinator-wa/tempel', [KoordinatorWaController::class, 'tempel']);
+        Route::get('/kelompoks/{kelompok}/koordinator-wa', [KoordinatorWaController::class, 'index']);
+        Route::post('/kelompoks/{kelompok}/koordinator-wa', [KoordinatorWaController::class, 'store']);
+        Route::delete('/kelompoks/{kelompok}/koordinator-wa/{koordinator}', [KoordinatorWaController::class, 'destroy'])->whereNumber('koordinator');
+        Route::post('/kelompoks/{kelompok}/kode-daftar', [KoordinatorWaController::class, 'buatKode']);
         Route::apiResource('kelompoks', KelompokController::class)->except(['show', 'index']);
         Route::get('/jamaahs/impor/template', [ImporJamaahController::class, 'template']);
         Route::get('/jamaahs/impor/template-xlsx', [ImporJamaahController::class, 'templateXlsx']);

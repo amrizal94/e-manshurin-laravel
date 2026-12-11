@@ -1,0 +1,317 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Absensi;
+use App\Models\Daerah;
+use App\Models\Desa;
+use App\Models\Jamaah;
+use App\Models\Kegiatan;
+use App\Models\Kelompok;
+use App\Models\KoordinatorWa;
+use App\Models\LaporanBulanan;
+use App\Models\Setting;
+use App\Models\User;
+use App\Support\BotLaporanWa;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class BotLaporanWaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SECRET = 'secret-bot-test';
+    private const NOMOR = '628000000001';
+
+    private Kelompok $kelompok;
+    private int $idPesan = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Sudah 1 Januari di zona lokal, masih Desember di UTC.
+        $this->travelTo(Carbon::parse('2026-12-31 18:00:00', 'UTC'));
+        config([
+            'app.zona_lokal' => 'Asia/Jakarta',
+            'services.wa.device_api_key' => self::SECRET,
+            'services.wa.gateway_url' => 'https://wa.example.test',
+        ]);
+        Http::fake(['https://wa.example.test/api/send' => Http::response(['success' => true])]);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+
+        $daerah = Daerah::create(['nama' => 'Daerah Uji']);
+        $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Uji']);
+        $this->kelompok = Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Uji']);
+    }
+
+    private function kirim(string $pesan, array $tambahan = []): string
+    {
+        $payload = $tambahan + [
+            'event' => 'message.received',
+            'from' => self::NOMOR,
+            'type' => 'text',
+            'message' => $pesan,
+            'message_id' => 'uji-'.++$this->idPesan,
+        ];
+
+        return $this->withHeader('X-Webhook-Signature', 'sha256='.hash_hmac('sha256', json_encode($payload), self::SECRET))
+            ->postJson('/api/wa/webhook', $payload)->assertOk()->assertJson(['success' => true])->json('message');
+    }
+
+    private function koordinator(): void
+    {
+        KoordinatorWa::create(['kelompok_id' => $this->kelompok->id, 'no_hp' => self::NOMOR, 'nama' => 'Koordinator Uji']);
+    }
+
+    private function santri(string $jenjang): Jamaah
+    {
+        return Jamaah::create([
+            'kelompok_id' => $this->kelompok->id,
+            'nama_lengkap' => 'Santri Uji',
+            'jenis_kelamin' => 'L',
+            'kategori_usia' => 'caberawit',
+            'aktif' => true,
+            'jenjang' => $jenjang,
+        ]);
+    }
+
+    private function mulaiLapor(string $bulan = '1'): string
+    {
+        $this->kirim('menu');
+        $pilihan = $this->kirim('1');
+        $this->assertStringContainsString('1. Desember 2026 (bulan lalu)', $pilihan);
+        $this->assertStringContainsString('2. Januari 2027 (bulan ini)', $pilihan);
+        $this->assertStringContainsString('17. Pra Nikah 4', $this->kirim($bulan));
+
+        return $this->kirim('1');
+    }
+
+    public function test_lapor_desember_sampai_tersimpan_dan_terlihat_di_rekap(): void
+    {
+        $this->koordinator();
+        $this->santri('paud_tk');
+        $this->santri('caberawit_1');
+
+        $this->assertSame('[1/11] Nama guru/pengajar *PAUD-TK*?', $this->mulaiLapor());
+        $this->assertStringContainsString('usulan sistem: 1', $this->kirim('Pengajar Uji'));
+        foreach (['12', '4', '10,5', '85,5', '-', '9'] as $jawaban) {
+            $berikut = $this->kirim($jawaban);
+        }
+        $this->assertSame('[8/11] Berapa santri lulus munaqosah?', $berikut);
+        $this->assertStringContainsString('[9/11] Kendala utama?', $this->kirim('7'));
+        $this->kirim('3');
+        $this->kirim('-');
+        $ringkasan = $this->kirim('Evaluasi Uji');
+        $this->assertStringContainsString('8 Lulus munaqosah: 7', $ringkasan);
+        $this->assertDatabaseCount('laporan_bulanans', 0);
+        $this->assertStringContainsString('✅ Laporan *PAUD-TK* Desember 2026 tersimpan.', $this->kirim('ya'));
+
+        $laporan = LaporanBulanan::sole();
+        $this->assertSame('2026-12-01', $laporan->bulan->toDateString());
+        $this->assertSame($this->kelompok->id, $laporan->kelompok_id);
+        $this->assertSame('paud_tk', $laporan->jenjang);
+        $this->assertSame('Pengajar Uji', $laporan->guru_nama);
+        $this->assertSame(12, $laporan->jumlah_santri);
+        $this->assertSame(4, $laporan->pertemuan_terlaksana);
+        $this->assertSame('10.5', $laporan->rata_hadir);
+        $this->assertSame('85.50', $laporan->persen_materi);
+        $this->assertNull($laporan->nilai_rata);
+        $this->assertSame(9, $laporan->jumlah_tuntas);
+        $this->assertSame(7, $laporan->lulus_munaqosah);
+        $this->assertSame(LaporanBulanan::KENDALA[2], $laporan->kendala);
+        $this->assertSame('', $laporan->uraian);
+        $this->assertSame('Evaluasi Uji', $laporan->tindak_lanjut);
+
+        $this->assertStringContainsString('1. PAUD-TK ✅', $this->kirim('1'));
+        $this->assertStringContainsString('Isi ulang dan timpa?', $this->kirim('1'));
+        $this->kirim('menu');
+        $this->assertSame("📊 *Kelompok Uji · Desember 2026*\n✅ PAUD-TK: hadir 10,5/12, materi 85,5%\n"
+            ."❌ Belum lapor: Caberawit Kelas 1\nTerlapor 1 dari 2 jenjang aktif.", $this->kirim('3'));
+    }
+
+    public function test_bulan_biasa_sepuluh_pertanyaan_dan_jawaban_salah_diulang(): void
+    {
+        $this->koordinator();
+        $this->assertSame('[1/10] Nama guru/pengajar *PAUD-TK*?', $this->mulaiLapor('2'));
+        $pertanyaan = $this->kirim('Pengajar Uji');
+        $this->assertStringContainsString($pertanyaan, $this->kirim('1001'));
+        $this->assertStringContainsString('[3/10]', $this->kirim('10'));
+        $pertanyaan = $this->kirim('4');
+        $this->assertStringContainsString($pertanyaan, $this->kirim('10,1'));
+        $this->assertStringContainsString('[5/10]', $this->kirim('9,5'));
+        $this->assertStringContainsString('[6/10]', $this->kirim('-'));
+        $this->assertStringContainsString('[7/10]', $this->kirim('-'));
+        $pertanyaan = $this->kirim('-');
+        $this->assertStringStartsWith('[8/10] Kendala utama?', $pertanyaan);
+        $this->assertStringContainsString($pertanyaan, $this->kirim('12'));
+        $this->assertStringContainsString('[9/10] Uraian', $this->kirim('1'));
+        $this->assertStringContainsString('[10/10] Tindak lanjut', $this->kirim('-'));
+        $this->assertStringNotContainsString('Lulus munaqosah', $this->kirim('-'));
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('ubah 8'));
+        $this->kirim('ubah 2');
+        $this->kirim('9');
+        $this->assertStringContainsString('Rata hadir melebihi jumlah santri', $this->kirim('ya'));
+        $this->assertDatabaseCount('laporan_bulanans', 0);
+        $this->kirim('ubah 4');
+        $this->kirim('9');
+        $this->kirim('ya');
+
+        $laporan = LaporanBulanan::sole();
+        $this->assertSame('2027-01-01', $laporan->bulan->toDateString());
+        $this->assertSame(9, $laporan->jumlah_santri);
+        $this->assertNull($laporan->lulus_munaqosah);
+    }
+
+    public function test_revisi_memuat_data_lama_dan_titik_mempertahankan_isian(): void
+    {
+        $this->koordinator();
+        $laporan = LaporanBulanan::create([
+            'kelompok_id' => $this->kelompok->id, 'jenjang' => 'caberawit_1', 'bulan' => '2026-12-01',
+            'tahun_pelajaran' => '2026/2027', 'guru_nama' => 'Pengajar Awal', 'jumlah_santri' => 8,
+            'pertemuan_terlaksana' => 3, 'rata_hadir' => 7, 'kendala' => LaporanBulanan::KENDALA[0],
+            'uraian' => '', 'tindak_lanjut' => '',
+        ]);
+
+        $this->kirim('2');
+        $jenjang = $this->kirim('1');
+        $this->assertStringContainsString('2. Caberawit Kelas 1 ✅', $jenjang);
+        $this->assertStringNotContainsString('1. PAUD-TK', $jenjang);
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('1'));
+        $this->assertStringContainsString('1 Guru: Pengajar Awal', $this->kirim('2'));
+        $this->assertStringContainsString('sekarang: Pengajar Awal, balas titik . untuk tetap', $this->kirim('ubah 1'));
+        $this->assertStringContainsString('1 Guru: Pengajar Awal', $this->kirim('.'));
+        $this->kirim('ubah 1');
+        $this->kirim('Pengajar Baru');
+        $this->kirim('ya');
+
+        $this->assertSame('Pengajar Baru', $laporan->fresh()->guru_nama);
+        $this->assertSame(8, $laporan->fresh()->jumlah_santri);
+        $this->assertDatabaseCount('laporan_bulanans', 1);
+
+        $this->kirim('menu');
+        $this->kirim('2');
+        $this->assertSame('Belum ada laporan bulan Januari 2027 untuk dikoreksi. Balas *1* untuk mulai lapor.', $this->kirim('2'));
+        $this->assertStringContainsString('Kelompok Uji · Januari 2027', $this->kirim('1'));
+    }
+
+    public function test_grup_diabaikan_sebelum_deduplikasi_pesan(): void
+    {
+        $this->koordinator();
+        $pesan = ['message_id' => 'pesan-sama'];
+
+        $this->assertSame('Diabaikan', $this->kirim('1', $pesan + ['group' => 'grup-uji']));
+        Http::assertNothingSent();
+        $this->assertStringContainsString('📅 Laporan bulan apa?', $this->kirim('1', $pesan));
+        $this->assertSame('Diabaikan', $this->kirim('1', $pesan));
+        Http::assertSentCount(1);
+        $this->assertStringContainsString('Pilih jenjang', $this->kirim('1'));
+    }
+
+    public function test_nomor_tidak_terdaftar_hanya_menerima_panduan_izin(): void
+    {
+        $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');
+        foreach (['menu', '1', 'batal'] as $pesan) {
+            $this->assertSame('Kirim panduan format', $this->kirim($pesan));
+        }
+
+        Http::assertSentCount(3);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertStringContainsString('izin (nama lengkap) (alasan)', $request['message']);
+            $this->assertStringEndsWith("\nKoordinator kelompok? Kirim: daftar KODE", $request['message']);
+        }
+    }
+
+    public function test_saklar_bot_mati_membalas_persis_seperti_sebelum_fitur_ada(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
+        $this->kelompok->forceFill(['kode_daftar' => 'UJIABC'])->save();
+        $this->koordinator();
+        $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');
+
+        foreach (['menu', 'daftar UJIABC', 'halo'] as $pesan) {
+            $this->assertSame('Kirim panduan format', $this->kirim($pesan));
+        }
+
+        Http::assertSentCount(3);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertStringEndsWith('Terima kasih 🙏', $request['message']);
+            $this->assertStringNotContainsString('daftar KODE', $request['message']);
+        }
+        $this->assertDatabaseCount('koordinator_was', 1);
+    }
+
+    public function test_izin_tetap_diproses_untuk_nomor_koordinator(): void
+    {
+        $this->koordinator();
+        $santri = $this->santri('caberawit_1');
+        $santri->update(['no_hp' => self::NOMOR]);
+        Kegiatan::create([
+            'nama' => 'Pengajian Uji', 'jenis_pengajian' => 'caberawit',
+            'kelompok_id' => $this->kelompok->id, 'tanggal' => now('Asia/Jakarta')->toDateString(),
+            'created_by' => User::factory()->create()->id,
+        ]);
+
+        $this->mulaiLapor();
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
+        $this->kirim('IZIN sakit');
+        $this->assertSame('izin', Absensi::sole()->status);
+        $this->assertSame('sakit', Absensi::sole()->keterangan);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        $this->assertStringContainsString('[2/11] Jumlah santri', $this->kirim('Pengajar Uji'));
+    }
+
+    public function test_daftar_memeriksa_kode_kedaluwarsa_dan_nomor_duplikat(): void
+    {
+        $this->kelompok->forceFill(['kode_daftar' => 'UJIABC', 'kode_daftar_kedaluwarsa_at' => now()->subSecond()])->save();
+        $galat = 'Kode daftar tidak dikenal atau sudah kedaluwarsa. Minta kode baru ke pengurus desa.';
+
+        $this->assertSame($galat, $this->kirim('daftar SALAHX'));
+        $this->assertSame($galat, $this->kirim('daftar UJIABC'));
+        $this->assertDatabaseCount('koordinator_was', 0);
+
+        $this->kelompok->forceFill(['kode_daftar_kedaluwarsa_at' => now()->addDay()])->save();
+        $this->assertSame('✅ Nomor ini terdaftar sebagai koordinator *Kelompok Uji*. Ketik *menu* untuk mulai.',
+            $this->kirim('Daftar ujiabc', ['from' => '0800-000-0001']));
+        $this->assertSame(self::NOMOR, KoordinatorWa::sole()->no_hp);
+        $this->assertSame('Nomor ini sudah terdaftar di *Kelompok Uji*. Ketik *menu*.', $this->kirim('daftar UJIABC'));
+        $this->assertDatabaseCount('koordinator_was', 1);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        $this->assertStringContainsString('Kelompok: *Kelompok Uji*', $this->kirim('menu'));
+    }
+
+    public function test_saklar_bot_mengunci_percakapan_koordinator_sampai_diaktifkan(): void
+    {
+        $this->koordinator();
+        Setting::where('key', Setting::BOT_WA_AKTIF)->delete();
+
+        $this->assertSame('Kirim panduan format', $this->kirim('1'));
+        Http::assertSent(fn ($request) => str_contains($request['message'], 'izin (nama lengkap) (alasan)'));
+
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Setting::set(Setting::PENGINGAT_NOMOR_UJI, '628000000099');
+        $this->assertStringContainsString('batas lapor tgl 3', $this->kirim('1'));
+        Setting::set(Setting::BATAS_LAPOR_TGL, '5');
+        $this->kirim('menu');
+        $this->assertStringContainsString('batas lapor tgl 5', $this->kirim('1'));
+    }
+
+    public function test_sesi_kedaluwarsa_setelah_tiga_puluh_menit_diam_dan_bisa_dibatalkan(): void
+    {
+        $this->koordinator();
+        $this->mulaiLapor();
+        $this->travel(29)->minutes();
+        $this->assertStringContainsString('[2/11] Jumlah santri', $this->kirim('Pengajar Uji'));
+        $this->travel(29)->minutes();
+        $this->assertStringContainsString('[3/11] Berapa kali pertemuan', $this->kirim('5'));
+        $this->travel(30)->minutes();
+        $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('5'));
+
+        $this->mulaiLapor();
+        $this->assertSame('Sesi dibatalkan. Ketik *menu* untuk mulai.', $this->kirim('batal'));
+        $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('Pengajar Uji'));
+        $this->assertDatabaseCount('laporan_bulanans', 0);
+    }
+}
