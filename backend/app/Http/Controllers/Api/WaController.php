@@ -7,6 +7,7 @@ use App\Models\Absensi;
 use App\Models\Jamaah;
 use App\Models\Kegiatan;
 use App\Models\Setting;
+use App\Support\NomorWa;
 use App\Support\WaGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -127,8 +128,8 @@ class WaController extends Controller
         activity()
             ->performedOn($jamaah)
             ->withProperties([
-                'nomor_pengirim' => $this->nomorWa($dari),
-                'asal_nomor' => $this->nomorWa((string) $jamaah->no_hp) === $this->nomorWa($dari)
+                'nomor_pengirim' => NomorWa::normalisasi($dari),
+                'asal_nomor' => NomorWa::normalisasi((string) $jamaah->no_hp) === NomorWa::normalisasi($dari)
                     ? 'nomor sendiri'
                     : 'nomor orang lain',
                 'kegiatan' => $kegiatans->pluck('nama')->implode(', '),
@@ -187,14 +188,14 @@ class WaController extends Controller
      */
     private function beriTahuJamaah(Jamaah $jamaah, string $dari, Collection $kegiatans, string $keterangan): void
     {
-        $tujuan = $this->nomorWa((string) $jamaah->no_hp);
+        $tujuan = NomorWa::normalisasi((string) $jamaah->no_hp);
 
         if ($tujuan === '' && $jamaah->kepala_keluarga_id) {
-            $tujuan = $this->nomorWa((string) Jamaah::find($jamaah->kepala_keluarga_id)?->no_hp);
+            $tujuan = NomorWa::normalisasi((string) Jamaah::find($jamaah->kepala_keluarga_id)?->no_hp);
         }
 
         // Tujuan sama dengan pengirim: dia sendiri yang kirim, tidak perlu dikabari
-        if ($tujuan === '' || $tujuan === $this->nomorWa($dari)) {
+        if ($tujuan === '' || $tujuan === NomorWa::normalisasi($dari)) {
             return;
         }
 
@@ -328,7 +329,7 @@ class WaController extends Controller
      */
     private function jamaahDariNomor(string $dari): Collection
     {
-        $nomor = $this->nomorWa($dari);
+        $nomor = NomorWa::normalisasi($dari);
 
         if ($nomor === '') {
             return collect();
@@ -337,31 +338,14 @@ class WaController extends Controller
         $aktif = Jamaah::where('aktif', true)
             ->get(['id', 'nama_lengkap', 'nama_panggilan', 'kelompok_id', 'no_hp', 'kepala_keluarga_id']);
 
-        $pemilik = $aktif->filter(fn ($j) => $this->nomorWa((string) $j->no_hp) === $nomor);
+        $pemilik = $aktif->filter(fn ($j) => NomorWa::normalisasi((string) $j->no_hp) === $nomor);
         $idPemilik = $pemilik->pluck('id');
 
         $diwakili = $aktif->filter(fn ($j) => $j->kepala_keluarga_id
             && $idPemilik->contains($j->kepala_keluarga_id)
-            && $this->nomorWa((string) $j->no_hp) === '');
+            && NomorWa::normalisasi((string) $j->no_hp) === '');
 
         return $pemilik->concat($diwakili)->unique('id')->values();
     }
 
-    /** Samakan format nomor: "0822-3652-1712", "+62 822 3652 1712", "6282236521712@s.whatsapp.net" → "6282236521712". */
-    private function nomorWa(string $nomor): string
-    {
-        $angka = preg_replace('/\D/', '', $nomor);
-
-        if ($angka === '' || strlen($angka) < 9) {
-            return '';
-        }
-        if (str_starts_with($angka, '0')) {
-            return '62' . ltrim($angka, '0');
-        }
-        if (str_starts_with($angka, '8')) {
-            return '62' . $angka;
-        }
-
-        return $angka;
-    }
 }

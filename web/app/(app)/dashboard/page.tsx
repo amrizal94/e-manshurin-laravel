@@ -19,6 +19,12 @@ interface DashboardData {
   jumlah_kelompok: number | null;
   per_kategori_usia: Record<string, { L?: number; P?: number }>;
   kegiatan_bulan_ini: number;
+  laporan_bulanan: {
+    bulan: string;
+    sudah: number;
+    belum: number;
+    kelompok_belum: { id: number; nama: string }[];
+  };
 }
 
 // Slot 1 dan 2 palet kategorikal. Nilainya langkah versi gelap, karena latarnya sekarang
@@ -80,6 +86,34 @@ function StatTugas({ label, value, href }: { label: string; value: number; href:
   );
 }
 
+function KartuLaporanBulanan({ laporan }: { laporan: DashboardData["laporan_bulanan"] }) {
+  const bulan = new Intl.DateTimeFormat("id-ID", {
+    month: "long", year: "numeric", timeZone: "UTC",
+  }).format(new Date(`${laporan.bulan}-01T00:00:00Z`));
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-4">
+      <h3 className="text-xs font-semibold uppercase tracking-widest text-gray-900">Laporan bulanan {bulan}</h3>
+      <dl className="mt-3 grid grid-cols-2 gap-3">
+        <div className="rounded-lg bg-gray-50 p-3">
+          <dt className="text-sm text-gray-600">Kelompok sudah lapor</dt>
+          <dd className="angka-hud mt-1 text-3xl text-gray-900">{laporan.sudah}</dd>
+        </div>
+        <div className="rounded-lg bg-gray-50 p-3">
+          <dt className="text-sm text-gray-600">Kelompok belum lapor</dt>
+          <dd className="angka-hud mt-1 text-3xl text-gray-900">{laporan.belum}</dd>
+        </div>
+      </dl>
+      {laporan.kelompok_belum.length > 0 && (
+        <ul aria-label="Nama kelompok yang belum lapor"
+          className="mt-3 grid list-inside list-disc gap-x-4 gap-y-1 text-sm text-gray-700 sm:grid-cols-2 lg:grid-cols-3">
+          {laporan.kelompok_belum.map(({ id, nama }) => <li key={id} className="min-w-0 break-words">{nama}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
@@ -134,6 +168,8 @@ export default function DashboardPage() {
         <StatTile label="Kegiatan Bulan Ini" value={data.kegiatan_bulan_ini} href={`/kegiatan?${bulanIni()}`} />
         <StatTile label="Jamaah Tidak Aktif" value={data.total_tidak_aktif} href="/jamaah?aktif=0" />
       </div>
+
+      <KartuLaporanBulanan laporan={data.laporan_bulanan} />
 
       {/* Angka wilayah jarang berubah dan tidak dipakai mengambil keputusan harian —
           tidak perlu sebesar angka orang. */}

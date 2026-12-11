@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -16,6 +17,13 @@ class Kelompok extends Model
 
     protected $table = 'kelompoks';
 
+    protected $hidden = ['kode_daftar', 'kode_daftar_kedaluwarsa_at'];
+
+    protected function casts(): array
+    {
+        return ['kode_daftar_kedaluwarsa_at' => 'datetime'];
+    }
+
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()->logOnlyDirty()->logExcept(['updated_at']);
@@ -24,6 +32,11 @@ class Kelompok extends Model
     public function desa(): BelongsTo
     {
         return $this->belongsTo(Desa::class);
+    }
+
+    public function laporanBulanan(): HasMany
+    {
+        return $this->hasMany(LaporanBulanan::class);
     }
 
     /** Batasi query ke wilayah struktur milik user (super admin lihat semua). */

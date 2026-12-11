@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /** Laporan bulanan Form 4: satu per kelompok x jenjang x bulan, satu baris di tab "Kel. <kelompok>". */
 #[Fillable([
@@ -44,6 +46,11 @@ class LaporanBulanan extends Model
             'sheet_baris' => 'integer',
             'sheet_kirim_at' => 'datetime',
         ];
+    }
+
+    public function scopeUntukBulan(Builder $query, Carbon $awal): Builder
+    {
+        return $query->whereDate('bulan', $awal->toDateString());
     }
 
     public function kelompok(): BelongsTo

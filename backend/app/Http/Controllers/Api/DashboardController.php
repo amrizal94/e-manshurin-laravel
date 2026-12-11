@@ -8,6 +8,7 @@ use App\Models\Desa;
 use App\Models\Jamaah;
 use App\Models\Kegiatan;
 use App\Models\Kelompok;
+use App\Models\User;
 use App\Support\FotoWajahJanggal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,7 +93,26 @@ class DashboardController extends Controller
                         Kegiatan::sekarangLokal()->endOfMonth(),
                     ])
                     ->count(),
+                'laporan_bulanan' => $this->laporanBulanLalu($user),
             ],
         ]);
+    }
+
+    private function laporanBulanLalu(User $user): array
+    {
+        $awal = now(config('app.zona_lokal'))->startOfMonth()->subMonth();
+        $kelompoks = Kelompok::visibleTo($user)
+            ->whereHas('desa', fn ($q) => $q->whereNotIn('nama', ['PUTRA', 'PUTRI']))
+            ->select(['id', 'nama'])
+            ->withExists(['laporanBulanan as sudah_lapor' => fn ($q) => $q->untukBulan($awal)])
+            ->orderBy('nama')->orderBy('id')->get();
+        [$sudah, $belum] = $kelompoks->partition('sudah_lapor');
+
+        return [
+            'bulan' => $awal->format('Y-m'),
+            'sudah' => $sudah->count(),
+            'belum' => $belum->count(),
+            'kelompok_belum' => $belum->values()->map->only(['id', 'nama']),
+        ];
     }
 }
