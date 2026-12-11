@@ -10,6 +10,7 @@ use App\Models\Kegiatan;
 use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
 use App\Models\LaporanBulanan;
+use App\Models\Setting;
 use App\Models\User;
 use App\Support\BotLaporanWa;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,6 +40,7 @@ class BotLaporanWaTest extends TestCase
             'services.wa.gateway_url' => 'https://wa.example.test',
         ]);
         Http::fake(['https://wa.example.test/api/send' => Http::response(['success' => true])]);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
 
         $daerah = Daerah::create(['nama' => 'Daerah Uji']);
         $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Uji']);
@@ -234,14 +236,17 @@ class BotLaporanWaTest extends TestCase
         ]);
 
         $this->mulaiLapor();
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
         $this->kirim('IZIN sakit');
         $this->assertSame('izin', Absensi::sole()->status);
         $this->assertSame('sakit', Absensi::sole()->keterangan);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
         $this->assertStringContainsString('[2/11] Jumlah santri', $this->kirim('Pengajar Uji'));
     }
 
     public function test_daftar_memeriksa_kode_kedaluwarsa_dan_nomor_duplikat(): void
     {
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
         $this->kelompok->forceFill(['kode_daftar' => 'UJIABC', 'kode_daftar_kedaluwarsa_at' => now()->subSecond()])->save();
         $galat = 'Kode daftar tidak dikenal atau sudah kedaluwarsa. Minta kode baru ke pengurus desa.';
 
@@ -255,7 +260,24 @@ class BotLaporanWaTest extends TestCase
         $this->assertSame(self::NOMOR, KoordinatorWa::sole()->no_hp);
         $this->assertSame('Nomor ini sudah terdaftar di *Kelompok Uji*. Ketik *menu*.', $this->kirim('daftar UJIABC'));
         $this->assertDatabaseCount('koordinator_was', 1);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
         $this->assertStringContainsString('Kelompok: *Kelompok Uji*', $this->kirim('menu'));
+    }
+
+    public function test_saklar_bot_mengunci_percakapan_koordinator_sampai_diaktifkan(): void
+    {
+        $this->koordinator();
+        Setting::where('key', Setting::BOT_WA_AKTIF)->delete();
+
+        $this->assertSame('Kirim panduan format', $this->kirim('1'));
+        Http::assertSent(fn ($request) => str_contains($request['message'], 'izin (nama lengkap) (alasan)'));
+
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Setting::set(Setting::PENGINGAT_NOMOR_UJI, '628000000099');
+        $this->assertStringContainsString('batas lapor tgl 3', $this->kirim('1'));
+        Setting::set(Setting::BATAS_LAPOR_TGL, '5');
+        $this->kirim('menu');
+        $this->assertStringContainsString('batas lapor tgl 5', $this->kirim('1'));
     }
 
     public function test_sesi_kedaluwarsa_setelah_tiga_puluh_menit_diam_dan_bisa_dibatalkan(): void

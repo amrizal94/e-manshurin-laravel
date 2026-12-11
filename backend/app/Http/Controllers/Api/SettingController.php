@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Support\NomorWa;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -22,13 +23,34 @@ class SettingController extends Controller
     {
         abort_unless(array_key_exists($key, Setting::BAWAAN), 404);
 
-        $data = $request->validate(['value' => ['required', 'string', 'max:500']]);
-        Setting::set($key, $data['value']);
+        $tanggal = '(?:[1-9]|1[0-9]|2[0-8])';
+        $aturan = match ($key) {
+            Setting::BOT_WA_AKTIF, Setting::PENGINGAT_AKTIF => ['in:0,1'],
+            Setting::PENGINGAT_TANGGAL => ["regex:/^{$tanggal}(?: *, *{$tanggal})*$/D"],
+            Setting::PENGINGAT_JAM => ['date_format:H:i'],
+            Setting::BATAS_LAPOR_TGL => ["regex:/^{$tanggal}$/D"],
+            Setting::PENGINGAT_TEKS, Setting::PENGINGAT_TEKS_AKHIR => [
+                'regex:/\{kelompok\}/', 'regex:/\{bulan\}/',
+            ],
+            Setting::PENGINGAT_NOMOR_UJI => [
+                function (string $attribute, string $value, \Closure $fail): void {
+                    if (! preg_match('/^\+?[0-9][0-9 ()-]*$/D', $value)
+                        || ! preg_match('/^628[0-9]{7,12}$/D', NomorWa::normalisasi($value))) {
+                        $fail('Nomor WA uji tidak valid.');
+                    }
+                },
+            ],
+            default => [],
+        };
+        $wajib = $key === Setting::PENGINGAT_NOMOR_UJI ? ['present', 'nullable'] : ['required'];
+        $data = $request->validate(['value' => ['bail', ...$wajib, 'string', 'max:500', ...$aturan]]);
+        $nilai = $data['value'] ?? '';
+        Setting::set($key, $nilai);
 
         return response()->json([
             'success' => true,
             'message' => 'Pengaturan disimpan',
-            'data' => [$key => $data['value']],
+            'data' => [$key => $nilai],
         ]);
     }
 }

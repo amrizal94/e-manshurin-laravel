@@ -66,7 +66,8 @@ class WaController extends Controller
             $nomor = NomorWa::normalisasi($dari);
             if (preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
                 $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1] ?? '')));
-            } elseif ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first()) {
+            } elseif (Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1'
+                && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
                 $balasan = $bot->balas($koordinator, $pesan);
             } else {
                 $this->balas($dari, self::FORMAT_BANTUAN."\nKoordinator kelompok? Kirim: daftar KODE");

@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Jamaah;
 use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
+use App\Models\Setting;
 use App\Models\LaporanBulanan;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -12,8 +13,6 @@ use Illuminate\Support\Facades\Cache;
 
 class BotLaporanWa
 {
-    private const BATAS_LAPOR = 4;
-
     private const ISIAN = [
         1 => ['guru_nama', 'Guru'],
         2 => ['jumlah_santri', 'Santri'],
@@ -105,7 +104,9 @@ class BotLaporanWa
         $lalu = $this->namaBulan($this->bulan($sesi));
         $ini = $this->namaBulan($this->bulan(['bulan' => $sesi['bulan_ini']]));
 
-        return '📅 Laporan bulan apa? (batas lapor tgl '.self::BATAS_LAPOR.")\n"
+        $batas = Setting::get(Setting::BATAS_LAPOR_TGL, Setting::BAWAAN[Setting::BATAS_LAPOR_TGL]);
+
+        return "📅 Laporan bulan apa? (batas lapor tgl {$batas})\n"
             ."1. {$lalu} (bulan lalu)\n2. {$ini} (bulan ini)";
     }
 

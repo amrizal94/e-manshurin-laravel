@@ -28,6 +28,7 @@ Schedule::command('kurikulum:hapus-foto')->dailyAt('02:30');
 // bersamaan akan berebut baris kosong yang sama dan saling menimpa. Kunci 10 menit (bawaan 24 jam):
 // putaran yang mati di tengah (reboot, deploy) tidak boleh menahan kiriman seharian.
 Schedule::command('monev:kirim')->everyMinute()->withoutOverlapping(10);
+Schedule::command('laporan:ingatkan')->everyMinute()->withoutOverlapping();
 
 // Device WA bisa logout diam-diam. Tanpa cek berkala, matinya baru ketahuan waktu ada
 // jamaah mengeluh izinnya tidak dibalas.

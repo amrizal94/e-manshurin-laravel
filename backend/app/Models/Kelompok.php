@@ -39,6 +39,11 @@ class Kelompok extends Model
         return $this->hasMany(LaporanBulanan::class);
     }
 
+    public function koordinatorWa(): HasMany
+    {
+        return $this->hasMany(KoordinatorWa::class);
+    }
+
     /** Batasi query ke wilayah struktur milik user (super admin lihat semua). */
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
