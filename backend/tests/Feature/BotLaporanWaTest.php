@@ -224,6 +224,25 @@ class BotLaporanWaTest extends TestCase
         }
     }
 
+    public function test_saklar_bot_mati_membalas_persis_seperti_sebelum_fitur_ada(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
+        $this->kelompok->forceFill(['kode_daftar' => 'UJIABC'])->save();
+        $this->koordinator();
+        $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');
+
+        foreach (['menu', 'daftar UJIABC', 'halo'] as $pesan) {
+            $this->assertSame('Kirim panduan format', $this->kirim($pesan));
+        }
+
+        Http::assertSentCount(3);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertStringEndsWith('Terima kasih 🙏', $request['message']);
+            $this->assertStringNotContainsString('daftar KODE', $request['message']);
+        }
+        $this->assertDatabaseCount('koordinator_was', 1);
+    }
+
     public function test_izin_tetap_diproses_untuk_nomor_koordinator(): void
     {
         $this->koordinator();
@@ -246,7 +265,6 @@ class BotLaporanWaTest extends TestCase
 
     public function test_daftar_memeriksa_kode_kedaluwarsa_dan_nomor_duplikat(): void
     {
-        Setting::set(Setting::BOT_WA_AKTIF, '0');
         $this->kelompok->forceFill(['kode_daftar' => 'UJIABC', 'kode_daftar_kedaluwarsa_at' => now()->subSecond()])->save();
         $galat = 'Kode daftar tidak dikenal atau sudah kedaluwarsa. Minta kode baru ke pengurus desa.';
 

@@ -64,13 +64,14 @@ class WaController extends Controller
             $balasan = $this->prosesIzin(trim($m[1]), $dari);
         } else {
             $nomor = NomorWa::normalisasi($dari);
-            if (preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
+            // Saklar bot mati = persis seperti sebelum fitur ini: tanpa daftar KODE, tanpa baris tambahan.
+            $botAktif = Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1';
+            if ($botAktif && preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
                 $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1] ?? '')));
-            } elseif (Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1'
-                && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
+            } elseif ($botAktif && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
                 $balasan = $bot->balas($koordinator, $pesan);
             } else {
-                $this->balas($dari, self::FORMAT_BANTUAN."\nKoordinator kelompok? Kirim: daftar KODE");
+                $this->balas($dari, self::FORMAT_BANTUAN.($botAktif ? "\nKoordinator kelompok? Kirim: daftar KODE" : ''));
 
                 return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
             }
