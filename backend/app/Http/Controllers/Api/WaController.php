@@ -6,12 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Models\Absensi;
 use App\Models\Jamaah;
 use App\Models\Kegiatan;
+use App\Models\Kelompok;
+use App\Models\KoordinatorWa;
 use App\Models\Setting;
+use App\Support\BotLaporanWa;
 use App\Support\NomorWa;
 use App\Support\WaGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class WaController extends Controller
@@ -32,10 +37,8 @@ class WaController extends Controller
 
     /**
      * Webhook dari WA Gateway (D:\Projects\wa) — event "message.received".
-     * Pesan berawalan "izin " (case-insensitive) diproses sebagai izin; pesan teks lain
-     * dibalas panduan format supaya jamaah (termasuk yang lanjut usia) langsung paham caranya.
      */
-    public function webhook(Request $request): JsonResponse
+    public function webhook(Request $request, BotLaporanWa $bot): JsonResponse
     {
         $data = $request->validate([
             'event' => ['required', 'string'],
@@ -44,22 +47,64 @@ class WaController extends Controller
             'message' => ['nullable', 'string'],
         ]);
 
-        // event=test (tombol "Test" di dashboard gateway) tidak kirim 'from'
-        if ($data['event'] !== 'message.received' || ! $data['from'] || ($data['type'] ?? 'text') !== 'text') {
+        $dari = $data['from'] ?? null;
+        if ($data['event'] !== 'message.received' || ! $dari || ($data['type'] ?? 'text') !== 'text'
+            || filled($request->input('group'))) {
             return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
 
-        // Nama boleh kosong ("izin sakit" / "izin") kalau nomor pengirim sudah terdaftar.
-        if (! preg_match('/^izin\b\s*(.*)/is', trim($data['message'] ?? ''), $m)) {
-            $this->balas($data['from'], self::FORMAT_BANTUAN);
-
-            return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
+        $id = $request->input('message_id');
+        if ((is_string($id) || is_int($id)) && filled($id)
+            && ! Cache::add('wa:pesan:'.hash('sha256', (string) $id), true, 600)) {
+            return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
 
-        $balasan = $this->prosesIzin(trim($m[1]), $data['from']);
-        $this->balas($data['from'], $balasan);
+        $pesan = trim($data['message'] ?? '');
+        if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
+            $balasan = $this->prosesIzin(trim($m[1]), $dari);
+        } else {
+            $nomor = NomorWa::normalisasi($dari);
+            if (preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
+                $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1] ?? '')));
+            } elseif ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first()) {
+                $balasan = $bot->balas($koordinator, $pesan);
+            } else {
+                $this->balas($dari, self::FORMAT_BANTUAN."\nKoordinator kelompok? Kirim: daftar KODE");
+
+                return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
+            }
+        }
+
+        $this->balas($dari, $balasan);
 
         return response()->json(['success' => true, 'message' => $balasan]);
+    }
+
+    private function daftarKoordinator(string $nomor, string $kode): string
+    {
+        $kodeSalah = 'Kode daftar tidak dikenal atau sudah kedaluwarsa. Minta kode baru ke pengurus desa.';
+        if (! preg_match('/^[A-Z0-9]{6}$/D', $kode)) {
+            return $kodeSalah;
+        }
+        if (! preg_match('/^628[0-9]{7,12}$/D', $nomor)) {
+            return 'Nomor HP tidak valid.';
+        }
+
+        return DB::transaction(function () use ($nomor, $kode, $kodeSalah) {
+            $kelompok = Kelompok::where('kode_daftar', $kode)->lockForUpdate()->first();
+            if (! $kelompok || $kelompok->kode_daftar_kedaluwarsa_at?->lte(now())) {
+                return $kodeSalah;
+            }
+
+            $koordinator = KoordinatorWa::firstOrCreate(
+                ['kelompok_id' => $kelompok->id, 'no_hp' => $nomor],
+                ['nama' => 'Koordinator'],
+            );
+
+            return $koordinator->wasRecentlyCreated
+                ? "✅ Nomor ini terdaftar sebagai koordinator *{$kelompok->nama}*. Ketik *menu* untuk mulai."
+                : "Nomor ini sudah terdaftar di *{$kelompok->nama}*. Ketik *menu*.";
+        });
     }
 
     /**
