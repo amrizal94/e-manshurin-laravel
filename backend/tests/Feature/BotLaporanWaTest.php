@@ -128,7 +128,7 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('1. PAUD-TK ✅', $this->kirim('1'));
         $this->assertStringContainsString('Isi ulang dan timpa?', $this->kirim('1'));
         $this->kirim('menu');
-        $this->assertSame("📊 *Kelompok Uji · Desember 2026*\n✅ PAUD-TK: hadir 10.5/12, materi 85.50%\n"
+        $this->assertSame("📊 *Kelompok Uji · Desember 2026*\n✅ PAUD-TK: hadir 10,5/12, materi 85,5%\n"
             ."❌ Belum lapor: Caberawit Kelas 1\nTerlapor 1 dari 2 jenjang aktif.", $this->kirim('3'));
     }
 

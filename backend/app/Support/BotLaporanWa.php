@@ -401,7 +401,14 @@ class BotLaporanWa
 
     private function nilaiTampil(mixed $nilai): string
     {
-        return $nilai === null || $nilai === '' ? '-' : (string) $nilai;
+        if ($nilai === null || $nilai === '') {
+            return '-';
+        }
+
+        // Kolom desimal terbaca "15.00": buang nol di belakang koma, dan pakai koma seperti ketikan koordinator.
+        return is_numeric($nilai) && str_contains((string) $nilai, '.')
+            ? str_replace('.', ',', rtrim(rtrim((string) $nilai, '0'), '.'))
+            : (string) $nilai;
     }
 
     private function galat(string $pertanyaan, string $galat): string
