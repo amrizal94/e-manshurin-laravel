@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { buangKalimat, isiTemplate, segarkanSuara, ucapkan } from "@/lib/suara";
-import { useRoleGuard } from "@/lib/useRoleGuard";
+import { bolehUbahPengaturan, useRoleGuard } from "@/lib/useRoleGuard";
 
 const JAM_BERIKUTNYA = "{jam_berikutnya}";
 
@@ -84,7 +84,7 @@ const BOT_WA = [
 ] as const;
 
 export default function PengaturanPage() {
-  useRoleGuard(["super_admin", "admin"]);
+  useRoleGuard(["super_admin", "admin"], bolehUbahPengaturan);
   const [isi, setIsi] = useState<Record<string, string>>({});
   const [pesan, setPesan] = useState("");
   const [error, setError] = useState("");

@@ -21,6 +21,10 @@ class SettingController extends Controller
 
     public function update(Request $request, string $key): JsonResponse
     {
+        // Setelan berlaku untuk semua wilayah: admin desa/kelompok tak boleh mengubahnya.
+        $pengubah = $request->user();
+        abort_unless($pengubah->hasRole('super_admin') || $pengubah->daerah_id, 403,
+            'Pengaturan berlaku untuk semua; hanya super admin atau admin daerah yang boleh mengubah');
         abort_unless(array_key_exists($key, Setting::BAWAAN), 404);
 
         $tanggal = '(?:[1-9]|1[0-9]|2[0-8])';
