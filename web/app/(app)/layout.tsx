@@ -6,11 +6,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { PenyediaKonfirmasi, useKonfirmasi } from "@/components/Konfirmasi";
 import { api } from "@/lib/api";
+import { bolehUbahPengaturan } from "@/lib/useRoleGuard";
 import PilihTema from "@/components/PilihTema";
 
 interface StoredUser {
   name: string;
   roles?: { name: string }[];
+  daerah_id?: number | null;
 }
 
 const NAV = [
@@ -76,7 +78,9 @@ function Kerangka({ children }: { children: React.ReactNode }) {
 
   const roleNames = user?.roles?.map((r) => r.name) ?? [];
   const visibleNav = NAV.filter(
-    (item) => !item.roles || item.roles.some((r) => roleNames.includes(r))
+    (item) =>
+      (!item.roles || item.roles.some((r) => roleNames.includes(r))) &&
+      (item.href !== "/pengaturan" || bolehUbahPengaturan(user))
   );
 
   return (

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Daerah;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -23,10 +24,30 @@ class SettingApiTest extends TestCase
 
     private function user(string $peran): User
     {
-        $user = User::factory()->create();
+        // Admin di tes ini tingkat daerah: hanya tingkat itu (dan super admin) yang boleh mengubah.
+        $user = User::factory()->create($peran === 'admin' ? ['daerah_id' => Daerah::create(['nama' => 'Daerah Uji '.uniqid()])->id] : []);
         $user->assignRole($peran);
 
         return $user;
+    }
+
+    public function test_hanya_super_admin_dan_admin_daerah_yang_bisa_mengubah(): void
+    {
+        $daerah = Daerah::create(['nama' => 'Daerah A']);
+        $desa = $daerah->desas()->create(['nama' => 'Desa A']);
+        $kelompok = $desa->kelompoks()->create(['nama' => 'Kelompok A']);
+        $url = '/api/settings/'.Setting::BOT_WA_AKTIF;
+
+        foreach ([['desa_id' => $desa->id], ['kelompok_id' => $kelompok->id]] as $lingkup) {
+            $admin = User::factory()->create($lingkup);
+            $admin->assignRole('admin');
+            $this->actingAs($admin)->putJson($url, ['value' => '1'])->assertForbidden();
+        }
+        $this->assertDatabaseMissing('settings', ['key' => Setting::BOT_WA_AKTIF]);
+
+        foreach ([$this->user('super_admin'), $this->user('admin')] as $boleh) {
+            $this->actingAs($boleh)->putJson($url, ['value' => '1'])->assertOk();
+        }
     }
 
     public function test_admin_bisa_baca_dan_ubah_template_wa(): void

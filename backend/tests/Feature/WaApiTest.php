@@ -520,6 +520,7 @@ class WaApiTest extends TestCase
     public function test_admin_bisa_ubah_template_via_web(): void
     {
         $this->petugas->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin'));
+        $this->petugas->forceFill(['daerah_id' => $this->kelompok->desa->daerah_id, 'desa_id' => null, 'kelompok_id' => null])->save();
 
         $this->actingAs($this->petugas)
             ->putJson('/api/settings/' . Setting::WA_REPLY_TEMPLATE, ['value' => 'Halo {nama}'])
