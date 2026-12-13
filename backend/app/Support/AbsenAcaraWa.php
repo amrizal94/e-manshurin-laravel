@@ -58,6 +58,11 @@ class AbsenAcaraWa
         $perintah = strtolower($pesan);
         $langkah = $sesi['langkah'] ?? null;
 
+        // Sesi cache habis (10 menit) tapi peserta sudah terdaftar: "ubah" tetap boleh.
+        if ($langkah === null && $perintah === 'ubah' && $this->peserta($pengirim)->exists) {
+            $langkah = 'sudah';
+        }
+
         if ($namaAwal !== null) {
             $peserta = $this->peserta($pengirim);
             $kolom = $fase.'_at';
@@ -204,6 +209,6 @@ class AbsenAcaraWa
 
         return $fase === 'hadir'
             ? "✅ *Kehadiran tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\nData salah? Balas *ubah*."
-            : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.";
+            : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\nRabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.";
     }
 }

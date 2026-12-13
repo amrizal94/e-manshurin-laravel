@@ -26,7 +26,9 @@ class RekapAcaraPdf
         $data = RekapAcara::data();
         $kelompok = $data['kelompok'];
         $slot = array_keys(RekapAcara::SLOT);
-        $hariAcara = $dibuat->toDateString() >= $data['acara']['tanggal'];
+        // Daftar hadir baru dibuka pukul hadir_mulai; sebelumnya "lengkap" = semua slot terkonfirmasi.
+        $hariAcara = $dibuat->toDateString() > $data['acara']['tanggal']
+            || ($dibuat->toDateString() === $data['acara']['tanggal'] && $dibuat->format('H:i') >= AbsenAcaraWa::ACARA['hadir_mulai']);
         $terkonfirmasi = $hadir = 0;
 
         $perDesa = $kelompok->map(function (array $baris) use ($slot, $hariAcara, &$terkonfirmasi, &$hadir) {

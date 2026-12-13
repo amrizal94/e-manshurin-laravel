@@ -12,6 +12,7 @@ use App\Support\AbsenAcaraWa;
 use App\Support\RekapAcaraPdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -74,7 +75,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame("Silakan pilih *Kelompok* di Desa *Desa Uji* (balas *angka saja*):\n1. Kelompok Uji", $this->kirim('1'));
         Kelompok::create(['desa_id' => $this->kelompok->desa_id, 'nama' => 'Kelompok Awal']);
         $this->assertSame("✅ *Konfirmasi tercatat*\n*Budi Santoso* · Koordinator guru generus · Kelompok Uji\n\n"
-            ."الحمدلله جزا كم الله خيرا 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
+            ."الحمدلله جزا كم الله خيرا 🙏\nRabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
         $peserta = PesertaAcara::sole();
         $this->assertSame($this->kelompok->id, $peserta->kelompok_id);
         $this->assertSame('2026-12-14 01:12:00', $peserta->konfirmasi_at->toDateTimeString());
@@ -162,7 +163,16 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertEquals($awal->hadir_at, $baru->hadir_at);
 
         $this->travel(10)->minutes();
-        $this->assertSame('Kirim panduan format', $this->kirim('ubah'));
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('ubah')); // sesi habis, peserta terdaftar tetap boleh ubah
+    }
+
+    public function test_ubah_tetap_jalan_setelah_sesi_cache_habis(): void
+    {
+        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('4');
+        Cache::flush();
+
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('ubah'));
     }
 
     public function test_lid_disimpan_dan_dipakai_sebagai_tujuan_balasan(): void
