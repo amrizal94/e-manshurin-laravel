@@ -8,6 +8,8 @@ use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
 use App\Models\PesertaAcara;
 use App\Models\Setting;
+use App\Support\AbsenAcaraWa;
+use App\Support\RekapAcaraPdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -207,5 +209,94 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame('Pengisian dibatalkan 🙏 Kirim *HADIR* bila ingin mengulang.', $this->kirim('batal'));
         $this->assertSame('Kirim panduan format', $this->kirim('4'));
         $this->assertDatabaseCount('peserta_acaras', 0);
+    }
+
+    public function test_rekap_mengirim_pdf_ke_pengirim_asli_dan_membatasi_pengiriman(): void
+    {
+        $lid = '123456789012345@lid';
+        $asal = ['from' => $lid, 'message_id' => 'rekap-1'];
+        $this->assertSame('Diabaikan', $this->kirim('rekap', ['group' => '120000@g.us']));
+        $this->assertSame('Rekap sedang disiapkan', $this->kirim("  ReKaP\tAbSeNsI  ", $asal));
+        $this->assertSame('Diabaikan', $this->kirim('rekap', $asal));
+        $this->assertSame('Rekap baru saja dikirim, coba lagi sebentar ya 🙏', $this->kirim('rekap', ['from' => $lid]));
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => $request['target'] === $lid
+            && $request['type'] === 'document'
+            && $request['mimetype'] === 'application/pdf'
+            && $request['filename'] === 'rekap-absensi-16des-0812.pdf'
+            && $request['caption'] === 'Slot terkonfirmasi 0/2 · Hadir 0/2 · Kelompok lengkap 0/1'
+            && str_starts_with(base64_decode($request['base64'], true), '%PDF-'));
+
+        $this->travel(60)->seconds();
+        $this->assertSame('Rekap sedang disiapkan', $this->kirim('rekap pdf', ['from' => $lid]));
+        Http::assertSentCount(3);
+    }
+
+    public function test_rekap_di_luar_jendela_dan_pesan_yang_tidak_cocok_mengikuti_alur_lama(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-12 23:59:59', 'Asia/Jakarta'));
+        $this->assertSame('Kirim panduan format', $this->kirim('rekap absen'));
+        $this->travelTo(Carbon::parse('2026-12-23 23:59:59', 'Asia/Jakarta'));
+        $this->assertSame('Kirim panduan format', $this->kirim('rekap acara ini'));
+        $this->assertSame('Rekap sedang disiapkan', $this->kirim('rekap acara'));
+        $this->travelTo(Carbon::parse('2026-12-24 00:00:00', 'Asia/Jakarta'));
+        $this->assertSame('Kirim panduan format', $this->kirim('rekap'));
+        $this->assertCount(1, Http::recorded(fn ($request) => $request['type'] === 'document'));
+    }
+
+    public function test_rekap_tidak_mengubah_sesi_pendaftaran(): void
+    {
+        $this->kirim('hadir');
+        $this->assertSame('Rekap sedang disiapkan', $this->kirim('rekap'));
+        $this->assertSame(self::PERAN, $this->kirim('Budi Santoso'));
+        $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
+        $this->assertSame('Budi Santoso', PesertaAcara::sole()->nama);
+    }
+
+    public function test_rekap_bisa_diulang_setelah_gateway_gagal(): void
+    {
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(['https://wa.example.test/api/send' => Http::sequence()
+            ->push(['success' => false], 500)
+            ->push(['success' => true])
+            ->push(['success' => true])]);
+
+        $this->assertSame('Rekap sedang disiapkan', $this->kirim('rekap'));
+        Http::assertSent(fn ($request) => $request['type'] === 'text'
+            && $request['target'] === self::NOMOR
+            && $request['message'] === 'Rekap gagal dikirim. Coba lagi ya 🙏');
+        $this->assertSame('Rekap sedang disiapkan', $this->kirim('rekap'));
+        $this->assertCount(2, Http::recorded(fn ($request) => $request['type'] === 'document'));
+    }
+
+    public function test_tampilan_rekap_mengamankan_nama_dan_menghitung_slot_bukan_orang(): void
+    {
+        $nama = '<script>Nama & Uji</script>';
+        foreach (['koordinator', 'mt', 'ms', 'ppg'] as $i => $peran) {
+            PesertaAcara::create([
+                'acara' => AbsenAcaraWa::ACARA['kode'],
+                'nama' => $nama,
+                'peran' => $peran,
+                'pengirim' => self::NOMOR.$i,
+                'kelompok_id' => $peran === 'ppg' ? null : $this->kelompok->id,
+                'konfirmasi_at' => now(),
+                'hadir_at' => $peran === 'mt' ? '2026-12-16 11:12:00' : null,
+            ]);
+        }
+        $rekap = app(RekapAcaraPdf::class);
+        $sebelum = $rekap->tampilan(now('Asia/Jakarta'));
+        $sesudah = $rekap->tampilan(Carbon::parse('2026-12-16 19:00:00', 'Asia/Jakarta'));
+        $this->assertSame('1/1', $sebelum->getData()['ringkasan']['Kelompok lengkap']);
+        $this->assertSame([
+            'Slot terkonfirmasi' => '2/2',
+            'Hadir' => '1/2',
+            'Kelompok lengkap' => '0/1',
+        ], $sesudah->getData()['ringkasan']);
+        $html = $sesudah->render();
+        $this->assertStringNotContainsString(self::NOMOR, $html);
+        $this->assertStringNotContainsString($nama, $html);
+        $this->assertSame(4, substr_count($html, e($nama)));
+        $this->assertStringContainsString('Hadir 18:12', $html);
     }
 }

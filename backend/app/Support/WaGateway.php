@@ -19,6 +19,22 @@ class WaGateway
      */
     public static function kirim(string $target, string $message): bool
     {
+        return self::kirimPayload($target, ['message' => $message, 'type' => 'text'], 10);
+    }
+
+    public static function kirimDokumen(string $target, string $binary, string $filename, string $caption): bool
+    {
+        return self::kirimPayload($target, [
+            'type' => 'document',
+            'base64' => base64_encode($binary),
+            'mimetype' => 'application/pdf',
+            'filename' => $filename,
+            'caption' => $caption,
+        ], 30);
+    }
+
+    private static function kirimPayload(string $target, array $payload, int $timeout): bool
+    {
         $gateway = config('services.wa.gateway_url');
         $apiKey = config('services.wa.device_api_key');
 
@@ -29,12 +45,8 @@ class WaGateway
         try {
             $response = Http::withToken($apiKey)
                 ->connectTimeout(5)
-                ->timeout(10)
-                ->post("{$gateway}/api/send", [
-                    'target' => $target,
-                    'message' => $message,
-                    'type' => 'text',
-                ]);
+                ->timeout($timeout)
+                ->post("{$gateway}/api/send", ['target' => $target] + $payload);
 
             return $response->successful() && $response->json('success') === true;
         } catch (ConnectionException $e) {

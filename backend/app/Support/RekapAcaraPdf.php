@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Support;
+
+use Dompdf\Dompdf;
+use Dompdf\Options;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Throwable;
+
+class RekapAcaraPdf
+{
+    public static function tersedia(): bool
+    {
+        $acara = AbsenAcaraWa::ACARA;
+        $zona = config('app.zona_lokal');
+        $hari = now($zona)->toDateString();
+        $akhir = Carbon::parse($acara['tanggal'], $zona)->addDays(7)->toDateString();
+
+        return $hari >= $acara['konfirmasi_mulai'] && $hari <= $akhir;
+    }
+
+    public function tampilan(Carbon $dibuat): View
+    {
+        $data = RekapAcara::data();
+        $kelompok = $data['kelompok'];
+        $slot = array_keys(RekapAcara::SLOT);
+        $hariAcara = $dibuat->toDateString() >= $data['acara']['tanggal'];
+        $terkonfirmasi = $hadir = 0;
+
+        $perDesa = $kelompok->map(function (array $baris) use ($slot, $hariAcara, &$terkonfirmasi, &$hadir) {
+            $slotHadir = 0;
+            $slotTerisi = 0;
+            foreach ($slot as $kunci) {
+                $terkonfirmasi += (int) $baris[$kunci]->contains(fn ($orang) => $orang->konfirmasi_at !== null);
+                $slotHadir += (int) $baris[$kunci]->contains(fn ($orang) => $orang->hadir_at !== null);
+                $slotTerisi += (int) $baris[$kunci]->isNotEmpty();
+            }
+            $hadir += $slotHadir;
+            $baris['lengkap'] = ($hariAcara ? $slotHadir : $slotTerisi) === count($slot);
+
+            return $baris;
+        })->groupBy('desa_id');
+
+        $desa = $data['desa']->map(function ($desa) use ($perDesa) {
+            $daftar = $perDesa->get($desa->id, collect());
+
+            return ['nama' => $desa->nama, 'kelompok' => $daftar, 'lengkap' => $daftar->where('lengkap', true)->count()];
+        });
+        $jumlahSlot = $kelompok->count() * count($slot);
+        $ringkasan = [
+            'Slot terkonfirmasi' => "{$terkonfirmasi}/{$jumlahSlot}",
+            'Hadir' => "{$hadir}/{$jumlahSlot}",
+            'Kelompok lengkap' => $desa->sum('lengkap').'/'.$kelompok->count(),
+        ];
+
+        return view('pdf.rekap-absensi', [
+            'nama' => $data['acara']['nama'],
+            'tanggal' => Carbon::parse($data['acara']['tanggal'])->locale('id')->translatedFormat('l, j F Y'),
+            'dibuat' => $dibuat->copy()->locale('id')->translatedFormat('j M Y H:i').' WIB',
+            'zona' => $dibuat->getTimezone()->getName(),
+            'ringkasan' => $ringkasan,
+            'desa' => $desa,
+            'slot' => RekapAcara::SLOT,
+            'ppg' => $data['ppg'],
+        ]);
+    }
+
+    public function kirim(string $target, string $kunci, string $token): void
+    {
+        try {
+            $dibuat = now(config('app.zona_lokal'));
+            $view = $this->tampilan($dibuat);
+            $data = $view->getData();
+            $pdf = new Dompdf(new Options(['isRemoteEnabled' => false, 'fontCache' => storage_path('framework/cache')]));
+            $pdf->setPaper('A4', 'portrait');
+            $pdf->loadHtml($view->render(), 'UTF-8');
+            $pdf->render();
+            $pdf->getCanvas()->page_script(function ($halaman, $jumlah, $canvas, $fontMetrics) use ($data) {
+                $font = $fontMetrics->getFont('DejaVu Sans');
+                $teks = "Dibuat {$data['dibuat']}  |  Halaman {$halaman} dari {$jumlah}";
+                $lebar = $fontMetrics->getTextWidth($teks, $font, 8);
+                $canvas->text($canvas->get_width() - 28.35 - $lebar, $canvas->get_height() - 23, $teks, $font, 8, [0.3, 0.34, 0.39]);
+            });
+            $caption = collect($data['ringkasan'])->map(fn ($angka, $label) => "{$label} {$angka}")->implode(' · ');
+
+            if (WaGateway::kirimDokumen($target, $pdf->output(), 'rekap-absensi-16des-'.$dibuat->format('Hi').'.pdf', $caption)) {
+                return;
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        if (Cache::get($kunci) === $token) {
+            Cache::forget($kunci);
+        }
+        WaGateway::kirim($target, 'Rekap gagal dikirim. Coba lagi ya 🙏');
+    }
+}

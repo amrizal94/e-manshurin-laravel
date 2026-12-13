@@ -12,6 +12,7 @@ use App\Models\Setting;
 use App\Support\AbsenAcaraWa;
 use App\Support\BotLaporanWa;
 use App\Support\NomorWa;
+use App\Support\RekapAcaraPdf;
 use App\Support\WaGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,6 +62,10 @@ class WaController extends Controller
         }
 
         $pesan = trim($data['message'] ?? '');
+        if (preg_match('/^rekap(\s+(pdf|absen|absensi|acara))?$/i', $pesan) && RekapAcaraPdf::tersedia()) {
+            return $this->rekapAcara($dari);
+        }
+
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
             $balasan = $this->prosesIzin(trim($m[1]), $dari);
         } elseif (($balasan = $acara->balas(NomorWa::idPengirim($dari), $pesan)) !== null) {
@@ -81,6 +86,23 @@ class WaController extends Controller
         }
 
         $this->balas($dari, $balasan);
+
+        return response()->json(['success' => true, 'message' => $balasan]);
+    }
+
+    private function rekapAcara(string $dari): JsonResponse
+    {
+        $kunci = 'wa:acara:rekap:'.hash('sha256', NomorWa::idPengirim($dari) ?: $dari);
+        $token = Str::uuid()->toString();
+        if (Cache::add($kunci, $token, 60)) {
+            defer(static function () use ($dari, $kunci, $token) {
+                app(RekapAcaraPdf::class)->kirim($dari, $kunci, $token);
+            });
+            $balasan = 'Rekap sedang disiapkan';
+        } else {
+            $balasan = 'Rekap baru saja dikirim, coba lagi sebentar ya 🙏';
+            $this->balas($dari, $balasan);
+        }
 
         return response()->json(['success' => true, 'message' => $balasan]);
     }
