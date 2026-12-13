@@ -203,7 +203,7 @@ class AbsenAcaraWa
         $identitas = $this->identitas($peserta);
 
         return $fase === 'hadir'
-            ? "✅ *Kehadiran tercatat*\n{$identitas}\n\nJazakumullah khoiron 🙏\nData salah? Balas *ubah*."
-            : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nJazakumullah khoiron 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.";
+            ? "✅ *Kehadiran tercatat*\n{$identitas}\n\nAlhamdulillah Jazakumullohu khoiro 🙏\nData salah? Balas *ubah*."
+            : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nAlhamdulillah Jazakumullohu khoiro 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.";
     }
 }
