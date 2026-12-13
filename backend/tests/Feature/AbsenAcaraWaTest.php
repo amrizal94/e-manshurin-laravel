@@ -1,0 +1,211 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Daerah;
+use App\Models\Desa;
+use App\Models\Kelompok;
+use App\Models\KoordinatorWa;
+use App\Models\PesertaAcara;
+use App\Models\Setting;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class AbsenAcaraWaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SECRET = 'secret-acara-test';
+    private const NOMOR = '628000000001';
+    private const PEMBUKA = "Assalamualaikum 🙏\n*Sosialisasi Munaqosah & Raport* (Rabu, 16 Des)\n\n";
+    private const PERAN = "Silakan pilih peran Bapak/Ibu (balas *angka 1–4*):\n"
+        ."1. Koordinator guru generus\n2. MT\n3. MS (bila kelompok belum ada MT)\n4. Pengurus PPG";
+    private const PANDUAN = "Halo 👋 Untuk izin tidak hadir pengajian, kirim pesan dengan format:\n\n"
+        ."izin (nama lengkap) (alasan)\n\nContoh:\nizin Budi Santoso ada acara keluarga\n\n"
+        ."Nama harus sama persis dengan yang terdaftar ya. Terima kasih 🙏";
+
+    private Kelompok $kelompok;
+    private int $idPesan = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(Carbon::parse('2026-12-14 01:12:00', 'UTC'));
+        config([
+            'app.zona_lokal' => 'Asia/Jakarta',
+            'services.wa.device_api_key' => self::SECRET,
+            'services.wa.gateway_url' => 'https://wa.example.test',
+        ]);
+        Http::fake(['https://wa.example.test/api/send' => Http::response(['success' => true])]);
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
+
+        $daerah = Daerah::create(['nama' => 'Kediri Selatan 1']);
+        $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Uji']);
+        $this->kelompok = Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Uji']);
+    }
+
+    private function kirim(string $pesan, array $tambahan = []): string
+    {
+        $payload = $tambahan + [
+            'event' => 'message.received',
+            'from' => self::NOMOR,
+            'type' => 'text',
+            'message' => $pesan,
+            'message_id' => 'uji-'.++$this->idPesan,
+        ];
+
+        return $this->withHeader('X-Webhook-Signature', 'sha256='.hash_hmac('sha256', json_encode($payload), self::SECRET))
+            ->postJson('/api/wa/webhook', $payload)->assertOk()->assertJson(['success' => true])->json('message');
+    }
+
+    public function test_konfirmasi_koordinator_dan_ppg_saat_bot_laporan_mati(): void
+    {
+        $this->assertSame(self::PEMBUKA.'Konfirmasi kehadiran — silakan tulis *nama lengkap* Bapak/Ibu:', $this->kirim('hadir'));
+        $this->assertSame(self::PERAN, $this->kirim('Budi Santoso'));
+        $this->assertSame("Silakan pilih *Desa* (balas *angka saja*):\n1. Desa Uji", $this->kirim('1'));
+
+        // Urutan baru tidak menggeser arti angka yang sudah ditampilkan.
+        Desa::create(['daerah_id' => $this->kelompok->desa->daerah_id, 'nama' => 'Desa Awal']);
+        $this->assertSame("Silakan pilih *Kelompok* di Desa *Desa Uji* (balas *angka saja*):\n1. Kelompok Uji", $this->kirim('1'));
+        Kelompok::create(['desa_id' => $this->kelompok->desa_id, 'nama' => 'Kelompok Awal']);
+        $this->assertSame("✅ *Konfirmasi tercatat*\n*Budi Santoso* · Koordinator guru generus · Kelompok Uji\n\n"
+            ."Jazakumullah khoiron 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
+        $peserta = PesertaAcara::sole();
+        $this->assertSame($this->kelompok->id, $peserta->kelompok_id);
+        $this->assertSame('2026-12-14 01:12:00', $peserta->konfirmasi_at->toDateTimeString());
+        $this->assertNull($peserta->hadir_at);
+
+        $nomorPpg = ['from' => '628000000002'];
+        $this->assertSame(self::PERAN, $this->kirim('HADIR Siti Aminah', $nomorPpg));
+        $this->assertStringContainsString("*Siti Aminah* · Pengurus PPG\n", $this->kirim('4', $nomorPpg));
+        $this->assertDatabaseHas('peserta_acaras', ['pengirim' => $nomorPpg['from'], 'peran' => 'ppg', 'kelompok_id' => null]);
+    }
+
+    public function test_batas_tanggal_mengikuti_wib_dan_setelah_acara_kembali_ke_panduan_lama(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-12 16:30:00', 'UTC'));
+        $this->assertSame('Konfirmasi dibuka Minggu 13 Des 🙏', $this->kirim('HADIR'));
+        $this->travelTo(Carbon::parse('2026-12-12 17:00:00', 'UTC'));
+        $this->assertStringContainsString('Konfirmasi kehadiran', $this->kirim('HADIR'));
+        $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
+        $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu:', $this->kirim('HADIR'));
+        $this->kirim('Budi Santoso');
+        $this->travelTo(Carbon::parse('2026-12-16 17:00:00', 'UTC'));
+        $this->assertSame('Kirim panduan format', $this->kirim('HADIR'));
+        $this->assertSame('Kirim panduan format', $this->kirim('4'));
+        Http::assertSent(fn ($request) => $request['message'] === self::PANDUAN && $request['target'] === self::NOMOR);
+        $this->assertDatabaseCount('peserta_acaras', 0);
+    }
+
+    public function test_rabu_mencatat_hadir_lewat_satu_pesan_atau_alur_lengkap(): void
+    {
+        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('4');
+        $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
+        $this->assertSame("✅ *Kehadiran tercatat*\n*Budi Santoso* · Pengurus PPG\n\n"
+            ."Jazakumullah khoiron 🙏\nData salah? Balas *ubah*.", $this->kirim('HADIR'));
+        $this->assertDatabaseHas('peserta_acaras', [
+            'pengirim' => self::NOMOR, 'konfirmasi_at' => '2026-12-14 01:12:00', 'hadir_at' => '2026-12-16 11:30:00',
+        ]);
+
+        $nomorBaru = ['from' => '628000000002'];
+        $this->kirim('HADIR Siti Aminah', $nomorBaru);
+        foreach (['3', '1', '1'] as $jawaban) {
+            $balasan = $this->kirim($jawaban, $nomorBaru);
+        }
+        $this->assertStringContainsString("*Siti Aminah* · MS · Kelompok Uji\n", $balasan);
+        $this->assertDatabaseHas('peserta_acaras', [
+            'pengirim' => $nomorBaru['from'], 'peran' => 'ms', 'kelompok_id' => $this->kelompok->id,
+            'konfirmasi_at' => null, 'hadir_at' => '2026-12-16 11:30:00',
+        ]);
+    }
+
+    public function test_hari_acara_daftar_hadir_baru_dibuka_pukul_18(): void
+    {
+        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('4');
+
+        $this->travelTo(Carbon::parse('2026-12-16 10:59:00', 'UTC'));
+        $this->assertStringEndsWith("Daftar hadir dibuka pukul 18.00 WIB, kirim *HADIR* lagi saat itu.", $this->kirim('HADIR'));
+        $this->assertNull(PesertaAcara::sole()->hadir_at);
+
+        $this->travelTo(Carbon::parse('2026-12-16 11:00:00', 'UTC'));
+        $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('HADIR'));
+        $this->assertNotNull(PesertaAcara::sole()->hadir_at);
+    }
+
+    public function test_hadir_ulang_dan_ubah_mempertahankan_baris_dan_waktu(): void
+    {
+        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('4');
+        $this->assertSame("Sudah tercatat konfirmasi pukul 08:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
+            $this->kirim('HADIR'));
+
+        $this->travelTo(Carbon::parse('2026-12-16 12:12:00', 'UTC'));
+        $this->kirim('HADIR');
+        $awal = PesertaAcara::sole();
+        $this->travel(2)->minutes();
+        $this->assertSame("Sudah tercatat hadir pukul 19:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
+            $this->kirim('HADIR'));
+        $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu:', $this->kirim('ubah'));
+        $this->kirim('Budiman Santoso');
+        $this->kirim('4');
+        $baru = PesertaAcara::sole();
+        $this->assertSame($awal->id, $baru->id);
+        $this->assertSame('Budiman Santoso', $baru->nama);
+        $this->assertEquals($awal->konfirmasi_at, $baru->konfirmasi_at);
+        $this->assertEquals($awal->hadir_at, $baru->hadir_at);
+
+        $this->travel(10)->minutes();
+        $this->assertSame('Kirim panduan format', $this->kirim('ubah'));
+    }
+
+    public function test_lid_disimpan_dan_dipakai_sebagai_tujuan_balasan(): void
+    {
+        $lid = '123456789012345@lid';
+        $this->kirim('HADIR Budi Santoso', ['from' => $lid]);
+        $balasan = $this->kirim('4', ['from' => $lid]);
+
+        $this->assertDatabaseHas('peserta_acaras', ['pengirim' => $lid]);
+        Http::assertSent(fn ($request) => $request['target'] === $lid && $request['message'] === $balasan);
+    }
+
+    public function test_sesi_laporan_koordinator_bisa_dilanjutkan_setelah_konfirmasi_acara(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        KoordinatorWa::create(['kelompok_id' => $this->kelompok->id, 'no_hp' => self::NOMOR, 'nama' => 'Budi Santoso']);
+
+        $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
+        $this->kirim('HADIR Budi Santoso');
+        $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
+        $this->assertStringContainsString('Pilih jenjang', $this->kirim('1'));
+        $this->assertStringContainsString('Nama guru/pengajar', $this->kirim('1'));
+        foreach (['Guru Uji', '12', '4', '10', '-', '-', '-', '-', '1', '-', '-'] as $jawaban) {
+            $balasan = $this->kirim($jawaban);
+        }
+        $this->assertStringContainsString('ubah N', $balasan);
+        $this->assertStringContainsString('Jumlah santri', $this->kirim('ubah 2'));
+        $this->assertStringContainsString('Santri: 11', $this->kirim('11'));
+        $this->assertDatabaseCount('peserta_acaras', 1);
+    }
+
+    public function test_jawaban_tidak_valid_batal_grup_dan_deduplikasi(): void
+    {
+        $this->assertSame('Diabaikan', $this->kirim('HADIR', ['group' => '120000@g.us']));
+        Http::assertNothingSent();
+        $this->assertSame('Kirim panduan format', $this->kirim('Budi Santoso'));
+
+        $this->kirim('HADIR', ['message_id' => 'pesan-ulang']);
+        $this->assertSame('Diabaikan', $this->kirim('HADIR', ['message_id' => 'pesan-ulang']));
+        $this->assertSame('Mohon tulis *nama lengkap* Bapak/Ibu (3–100 huruf):', $this->kirim('B 19'));
+        $this->assertSame('Mohon tulis *nama lengkap* Bapak/Ibu (3–100 huruf):', $this->kirim(str_repeat('a', 101)));
+        $this->assertSame(self::PERAN, $this->kirim('Budi Santoso'));
+        $this->assertSame("Pilihan belum sesuai 🙏 Mohon balas *angka saja* sesuai daftar.\n\n".self::PERAN, $this->kirim('5'));
+        $this->assertSame('Pengisian dibatalkan 🙏 Kirim *HADIR* bila ingin mengulang.', $this->kirim('batal'));
+        $this->assertSame('Kirim panduan format', $this->kirim('4'));
+        $this->assertDatabaseCount('peserta_acaras', 0);
+    }
+}

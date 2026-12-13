@@ -27,6 +27,7 @@ const NAV = [
   { href: "/kurikulum/laporan", label: "Laporan Bulanan" },
   { href: "/kurikulum/rekap", label: "Rekap Kurikulum" },
   { href: "/rekap", label: "Rekapitulasi" },
+  { href: "/acara", label: "Absensi Acara", roles: ["super_admin", "admin"] },
   { href: "/pengguna", label: "Pengguna", roles: ["super_admin", "admin"] },
   { href: "/pengaturan", label: "Pengaturan", roles: ["super_admin", "admin"] },
   { href: "/activity-log", label: "Log Aktivitas", roles: ["super_admin"] },

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AcaraController;
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DaerahController;
@@ -33,6 +34,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Master struktur: hanya super admin & admin
     Route::middleware('role:super_admin|admin')->group(function () {
+        Route::get('/acara/rekap', [AcaraController::class, 'rekap']);
+        Route::get('/acara/ekspor', [AcaraController::class, 'ekspor']);
         Route::apiResource('daerahs', DaerahController::class)->except('show');
         Route::apiResource('desas', DesaController::class)->except('show');
         Route::post('/koordinator-wa/tempel', [KoordinatorWaController::class, 'tempel']);

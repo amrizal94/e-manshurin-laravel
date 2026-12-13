@@ -9,6 +9,7 @@ use App\Models\Kegiatan;
 use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
 use App\Models\Setting;
+use App\Support\AbsenAcaraWa;
 use App\Support\BotLaporanWa;
 use App\Support\NomorWa;
 use App\Support\WaGateway;
@@ -38,7 +39,7 @@ class WaController extends Controller
     /**
      * Webhook dari WA Gateway (D:\Projects\wa) — event "message.received".
      */
-    public function webhook(Request $request, BotLaporanWa $bot): JsonResponse
+    public function webhook(Request $request, BotLaporanWa $bot, AbsenAcaraWa $acara): JsonResponse
     {
         $data = $request->validate([
             'event' => ['required', 'string'],
@@ -62,6 +63,8 @@ class WaController extends Controller
         $pesan = trim($data['message'] ?? '');
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
             $balasan = $this->prosesIzin(trim($m[1]), $dari);
+        } elseif (($balasan = $acara->balas(NomorWa::idPengirim($dari), $pesan)) !== null) {
+            // Balasan acara sudah siap dikirim ke pengirim asli.
         } else {
             $nomor = NomorWa::idPengirim($dari);
             // Saklar bot mati = persis seperti sebelum fitur ini: tanpa daftar KODE, tanpa baris tambahan.
