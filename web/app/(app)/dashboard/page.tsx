@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import KartuAcara from "@/components/KartuAcara";
 import { api } from "@/lib/api";
 import { KATEGORI_USIA } from "@/lib/labels";
 
@@ -169,6 +170,7 @@ export default function DashboardPage() {
         <StatTile label="Jamaah Tidak Aktif" value={data.total_tidak_aktif} href="/jamaah?aktif=0" />
       </div>
 
+      <KartuAcara />
       <KartuLaporanBulanan laporan={data.laporan_bulanan} />
 
       {/* Angka wilayah jarang berubah dan tidak dipakai mengambil keputusan harian —
