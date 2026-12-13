@@ -79,7 +79,8 @@ class WaController extends Controller
             } elseif ($botAktif && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
                 $balasan = $bot->balas($koordinator, $pesan);
             } else {
-                $this->balas($dari, self::FORMAT_BANTUAN.($botAktif ? "\nKoordinator kelompok? Kirim: daftar KODE" : ''));
+                // Dibisukan sementara atas permintaan pengguna (13 Des 2026, uji acara): panduan tak dikirim.
+                // $this->balas($dari, self::FORMAT_BANTUAN.($botAktif ? "\nKoordinator kelompok? Kirim: daftar KODE" : ''));
 
                 return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
             }

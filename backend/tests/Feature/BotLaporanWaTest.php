@@ -217,11 +217,7 @@ class BotLaporanWaTest extends TestCase
             $this->assertSame('Kirim panduan format', $this->kirim($pesan));
         }
 
-        Http::assertSentCount(3);
-        foreach (Http::recorded() as [$request]) {
-            $this->assertStringContainsString('izin (nama lengkap) (alasan)', $request['message']);
-            $this->assertStringEndsWith("\nKoordinator kelompok? Kirim: daftar KODE", $request['message']);
-        }
+        Http::assertNothingSent(); // panduan dibisukan sementara
     }
 
     public function test_saklar_bot_mati_membalas_persis_seperti_sebelum_fitur_ada(): void
@@ -235,11 +231,7 @@ class BotLaporanWaTest extends TestCase
             $this->assertSame('Kirim panduan format', $this->kirim($pesan));
         }
 
-        Http::assertSentCount(3);
-        foreach (Http::recorded() as [$request]) {
-            $this->assertStringEndsWith('Terima kasih 🙏', $request['message']);
-            $this->assertStringNotContainsString('daftar KODE', $request['message']);
-        }
+        Http::assertNothingSent(); // panduan dibisukan sementara
         $this->assertDatabaseCount('koordinator_was', 1);
     }
 
@@ -299,7 +291,7 @@ class BotLaporanWaTest extends TestCase
         Setting::where('key', Setting::BOT_WA_AKTIF)->delete();
 
         $this->assertSame('Kirim panduan format', $this->kirim('1'));
-        Http::assertSent(fn ($request) => str_contains($request['message'], 'izin (nama lengkap) (alasan)'));
+        Http::assertNothingSent(); // panduan dibisukan sementara
 
         Setting::set(Setting::BOT_WA_AKTIF, '1');
         Setting::set(Setting::PENGINGAT_NOMOR_UJI, '628000000099');

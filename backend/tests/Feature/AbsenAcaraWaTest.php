@@ -74,7 +74,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame("Silakan pilih *Kelompok* di Desa *Desa Uji* (balas *angka saja*):\n1. Kelompok Uji", $this->kirim('1'));
         Kelompok::create(['desa_id' => $this->kelompok->desa_id, 'nama' => 'Kelompok Awal']);
         $this->assertSame("✅ *Konfirmasi tercatat*\n*Budi Santoso* · Koordinator guru generus · Kelompok Uji\n\n"
-            ."Alhamdulillah Jazakumullohu khoiro 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
+            ."الحمدلله جزا كم الله خيرا 🙏 Rabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
         $peserta = PesertaAcara::sole();
         $this->assertSame($this->kelompok->id, $peserta->kelompok_id);
         $this->assertSame('2026-12-14 01:12:00', $peserta->konfirmasi_at->toDateTimeString());
@@ -98,7 +98,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->travelTo(Carbon::parse('2026-12-16 17:00:00', 'UTC'));
         $this->assertSame('Kirim panduan format', $this->kirim('HADIR'));
         $this->assertSame('Kirim panduan format', $this->kirim('4'));
-        Http::assertSent(fn ($request) => $request['message'] === self::PANDUAN && $request['target'] === self::NOMOR);
+        Http::assertNotSent(fn ($request) => $request['message'] === self::PANDUAN); // panduan dibisukan sementara
         $this->assertDatabaseCount('peserta_acaras', 0);
     }
 
@@ -108,7 +108,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->kirim('4');
         $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
         $this->assertSame("✅ *Kehadiran tercatat*\n*Budi Santoso* · Pengurus PPG\n\n"
-            ."Alhamdulillah Jazakumullohu khoiro 🙏\nData salah? Balas *ubah*.", $this->kirim('HADIR'));
+            ."الحمدلله جزا كم الله خيرا 🙏\nData salah? Balas *ubah*.", $this->kirim('HADIR'));
         $this->assertDatabaseHas('peserta_acaras', [
             'pengirim' => self::NOMOR, 'konfirmasi_at' => '2026-12-14 01:12:00', 'hadir_at' => '2026-12-16 11:30:00',
         ]);

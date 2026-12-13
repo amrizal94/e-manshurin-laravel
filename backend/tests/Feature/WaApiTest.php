@@ -88,7 +88,7 @@ class WaApiTest extends TestCase
         $this->kirimWebhook($this->payloadIzin('halo min'))->assertOk();
 
         $this->assertSame(0, Absensi::count());
-        Http::assertSent(fn ($r) => str_contains($r['message'] ?? '', 'izin (nama lengkap) (alasan)'));
+        Http::assertNothingSent(); // panduan dibisukan sementara
     }
 
     public function test_event_test_dari_tombol_dashboard_tidak_422(): void
