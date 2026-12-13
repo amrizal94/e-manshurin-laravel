@@ -82,7 +82,8 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertNull($peserta->hadir_at);
 
         $nomorPpg = ['from' => '628000000002'];
-        $this->assertSame(self::PERAN, $this->kirim('HADIR Siti Aminah', $nomorPpg));
+        $this->kirim('HADIR', $nomorPpg);
+        $this->assertSame(self::PERAN, $this->kirim('Siti Aminah', $nomorPpg));
         $this->assertStringContainsString("*Siti Aminah* · Pengurus PPG\n", $this->kirim('4', $nomorPpg));
         $this->assertDatabaseHas('peserta_acaras', ['pengirim' => $nomorPpg['from'], 'peran' => 'ppg', 'kelompok_id' => null]);
     }
@@ -105,7 +106,8 @@ class AbsenAcaraWaTest extends TestCase
 
     public function test_rabu_mencatat_hadir_lewat_satu_pesan_atau_alur_lengkap(): void
     {
-        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
         $this->kirim('4');
         $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
         $this->assertSame("✅ *Kehadiran tercatat*\n*Budi Santoso* · Pengurus PPG\n\n"
@@ -115,7 +117,8 @@ class AbsenAcaraWaTest extends TestCase
         ]);
 
         $nomorBaru = ['from' => '628000000002'];
-        $this->kirim('HADIR Siti Aminah', $nomorBaru);
+        $this->kirim('HADIR', $nomorBaru);
+        $this->kirim('Siti Aminah', $nomorBaru);
         foreach (['3', '1', '1'] as $jawaban) {
             $balasan = $this->kirim($jawaban, $nomorBaru);
         }
@@ -128,7 +131,8 @@ class AbsenAcaraWaTest extends TestCase
 
     public function test_hari_acara_daftar_hadir_baru_dibuka_pukul_18(): void
     {
-        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
         $this->kirim('4');
 
         $this->travelTo(Carbon::parse('2026-12-16 10:59:00', 'UTC'));
@@ -142,7 +146,8 @@ class AbsenAcaraWaTest extends TestCase
 
     public function test_hadir_ulang_dan_ubah_mempertahankan_baris_dan_waktu(): void
     {
-        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
         $this->kirim('4');
         $this->assertSame("Sudah tercatat konfirmasi pukul 08:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
             $this->kirim('HADIR'));
@@ -166,9 +171,22 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('ubah')); // sesi habis, peserta terdaftar tetap boleh ubah
     }
 
+    public function test_teks_sesudah_hadir_diabaikan_dan_salah_ketik_diarahkan(): void
+    {
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('Hadir pak'));
+        $this->kirim('Budi Santoso');
+        $this->kirim('4');
+        $this->assertSame('Budi Santoso', PesertaAcara::sole()->nama);
+
+        $lain = ['from' => '628000000009'];
+        $this->assertStringContainsString('kirim kata *HADIR*', $this->kirim('Absen', $lain));
+        $this->assertSame('Kirim panduan format', $this->kirim('Siap', $lain));
+    }
+
     public function test_ubah_tetap_jalan_setelah_sesi_cache_habis(): void
     {
-        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
         $this->kirim('4');
         Cache::flush();
 
@@ -178,7 +196,8 @@ class AbsenAcaraWaTest extends TestCase
     public function test_lid_disimpan_dan_dipakai_sebagai_tujuan_balasan(): void
     {
         $lid = '123456789012345@lid';
-        $this->kirim('HADIR Budi Santoso', ['from' => $lid]);
+        $this->kirim('HADIR', ['from' => $lid]);
+        $this->kirim('Budi Santoso', ['from' => $lid]);
         $balasan = $this->kirim('4', ['from' => $lid]);
 
         $this->assertDatabaseHas('peserta_acaras', ['pengirim' => $lid]);
@@ -191,7 +210,8 @@ class AbsenAcaraWaTest extends TestCase
         KoordinatorWa::create(['kelompok_id' => $this->kelompok->id, 'no_hp' => self::NOMOR, 'nama' => 'Budi Santoso']);
 
         $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
-        $this->kirim('HADIR Budi Santoso');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
         $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
         $this->assertStringContainsString('Pilih jenjang', $this->kirim('1'));
         $this->assertStringContainsString('Nama guru/pengajar', $this->kirim('1'));

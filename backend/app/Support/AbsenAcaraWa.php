@@ -42,7 +42,7 @@ class AbsenAcaraWa
         $fase = $hariH && $lokal->format('H:i') >= self::ACARA['hadir_mulai'] ? 'hadir' : 'konfirmasi';
 
         $balasan = Cache::lock($kunci.':lock', 15)->block(5,
-            fn () => $this->proses($kunci, $pengirim, $pesan, $mulai ? trim($m[1] ?? '') : null, $fase, $sekarang));
+            fn () => $this->proses($kunci, $pengirim, $pesan, $mulai ? '' : null, $fase, $sekarang));
 
         // Hari acara tapi daftar hadir belum dibuka: jangan sampai peserta mengira sudah absen.
         if ($balasan !== null && $mulai && $hariH && $fase === 'konfirmasi') {
@@ -76,10 +76,11 @@ class AbsenAcaraWa
                 $balasan = $this->selesai($peserta, $fase);
             } else {
                 $sesi = ['langkah' => 'nama'];
-                $balasan = $namaAwal === '' ? $this->tanyaNama($fase) : $this->isiNama($sesi, $namaAwal);
+                $balasan = $this->tanyaNama($fase); // teks sesudah HADIR diabaikan ("Hadir pak" jangan jadi nama)
             }
         } elseif ($langkah === null) {
-            return null;
+            // Salah ketik perintah (Absen, Hadirr, konfirmasi...): arahkan, jangan diam.
+            return preg_match('/hadi|absen|konfirm/i', $pesan) ? 'Untuk konfirmasi/daftar hadir acara, kirim kata *HADIR* 🙏' : null;
         } elseif ($perintah === 'batal' && $langkah !== 'sudah') {
             Cache::forget($kunci);
 
