@@ -66,7 +66,7 @@ class AbsenAcaraWaTest extends TestCase
 
     public function test_konfirmasi_koordinator_dan_ppg_saat_bot_laporan_mati(): void
     {
-        $this->assertSame(self::PEMBUKA.'Konfirmasi kehadiran — silakan tulis *nama lengkap* Bapak/Ibu:', $this->kirim('hadir'));
+        $this->assertSame(self::PEMBUKA.'Konfirmasi kehadiran — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:', $this->kirim('hadir'));
         $this->assertSame(self::PERAN, $this->kirim('Budi Santoso'));
         $this->assertSame("Silakan pilih *Desa* (balas *angka saja*):\n1. Desa Uji", $this->kirim('1'));
 
@@ -95,7 +95,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->travelTo(Carbon::parse('2026-12-12 17:00:00', 'UTC'));
         $this->assertStringContainsString('Konfirmasi kehadiran', $this->kirim('HADIR'));
         $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
-        $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu:', $this->kirim('HADIR'));
+        $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:', $this->kirim('HADIR'));
         $this->kirim('Budi Santoso');
         $this->travelTo(Carbon::parse('2026-12-16 17:00:00', 'UTC'));
         $this->assertSame('Kirim panduan format', $this->kirim('HADIR'));
@@ -158,7 +158,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->travel(2)->minutes();
         $this->assertSame("Sudah tercatat hadir pukul 19:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
             $this->kirim('HADIR'));
-        $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu:', $this->kirim('ubah'));
+        $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:', $this->kirim('ubah'));
         $this->kirim('Budiman Santoso');
         $this->kirim('4');
         $baru = PesertaAcara::sole();
@@ -234,6 +234,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame('Diabaikan', $this->kirim('HADIR', ['message_id' => 'pesan-ulang']));
         $this->assertSame('Mohon tulis *nama lengkap* Bapak/Ibu (3–100 huruf):', $this->kirim('B 19'));
         $this->assertSame('Mohon tulis *nama lengkap* Bapak/Ibu (3–100 huruf):', $this->kirim(str_repeat('a', 101)));
+        $this->assertStringContainsString('satu nama saja', $this->kirim("-Budi Santoso\n-Siti Aminah"));
         $this->assertSame(self::PERAN, $this->kirim('Budi Santoso'));
         $this->assertSame("Pilihan belum sesuai 🙏 Mohon balas *angka saja* sesuai daftar.\n\n".self::PERAN, $this->kirim('5'));
         $this->assertSame('Pengisian dibatalkan 🙏 Kirim *HADIR* bila ingin mengulang.', $this->kirim('batal'));

@@ -112,12 +112,15 @@ class AbsenAcaraWa
         $aksi = $fase === 'hadir' ? 'Daftar hadir' : 'Konfirmasi kehadiran';
 
         return 'Assalamualaikum 🙏'."\n*".self::ACARA['nama']."* (Rabu, 16 Des)\n\n"
-            ."{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu:";
+            ."{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:";
     }
 
     private function isiNama(array &$sesi, string $nama): string
     {
-        if (mb_strlen($nama) > 100 || preg_match_all('/\p{L}/u', $nama) < 3 || preg_match('/[\r\n]/', $nama)) {
+        if (preg_match('/[\r\n]/', $nama)) {
+            return 'Mohon tulis *satu nama saja* dalam satu baris, tanpa desa/kelompok 🙏 Orang kedua silakan kirim *HADIR* dari HP sendiri.';
+        }
+        if (mb_strlen($nama) > 100 || preg_match_all('/\p{L}/u', $nama) < 3) {
             return 'Mohon tulis *nama lengkap* Bapak/Ibu (3–100 huruf):';
         }
 
