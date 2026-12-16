@@ -17,7 +17,7 @@ class AbsenAcaraWa
         'nama' => 'Sosialisasi Munaqosah & Raport',
         'konfirmasi_mulai' => '2026-12-13',
         'tanggal' => '2026-12-16',
-        'hadir_mulai' => '18:00', // WIB; pesan sebelumnya pada hari acara = konfirmasi
+        'hadir_mulai' => '19:30', // WIB; pesan sebelumnya pada hari acara = konfirmasi
     ];
 
     public function balas(string $pengirim, string $pesan): ?string
@@ -94,7 +94,7 @@ class AbsenAcaraWa
         } elseif ($langkah === 'nama') {
             $balasan = $this->isiNama($sesi, $pesan);
         } else {
-            // Fase saat isian dimulai: konfirmasi 17.50 yang selesai 18.05 tetap konfirmasi, bukan hadir.
+            // Fase saat isian dimulai: konfirmasi 19.20 yang selesai 19.35 tetap konfirmasi, bukan hadir.
             $balasan = $this->isiPilihan($sesi, $pesan, $pengirim, $sesi['fase'] ?? $fase, $sekarang);
         }
 

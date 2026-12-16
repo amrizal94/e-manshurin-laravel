@@ -94,7 +94,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame('Konfirmasi dibuka Minggu 13 Des 🙏', $this->kirim('HADIR'));
         $this->travelTo(Carbon::parse('2026-12-12 17:00:00', 'UTC'));
         $this->assertStringContainsString('Konfirmasi kehadiran', $this->kirim('HADIR'));
-        $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
         $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:', $this->kirim('HADIR'));
         $this->kirim('Budi Santoso');
         $this->travelTo(Carbon::parse('2026-12-16 17:00:00', 'UTC'));
@@ -109,11 +109,11 @@ class AbsenAcaraWaTest extends TestCase
         $this->kirim('HADIR');
         $this->kirim('Budi Santoso');
         $this->kirim('4');
-        $this->travelTo(Carbon::parse('2026-12-16 11:30:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
         $this->assertSame("✅ *Kehadiran tercatat*\n*Budi Santoso* · Pengurus PPG\n\n"
             ."الحمدلله جزا كم الله خيرا 🙏\nData salah? Balas *ubah*.", $this->kirim('HADIR'));
         $this->assertDatabaseHas('peserta_acaras', [
-            'pengirim' => self::NOMOR, 'konfirmasi_at' => '2026-12-14 01:12:00', 'hadir_at' => '2026-12-16 11:30:00',
+            'pengirim' => self::NOMOR, 'konfirmasi_at' => '2026-12-14 01:12:00', 'hadir_at' => '2026-12-16 13:00:00',
         ]);
 
         $nomorBaru = ['from' => '628000000002'];
@@ -125,21 +125,21 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertStringContainsString("*Siti Aminah* · MS · Kelompok Uji\n", $balasan);
         $this->assertDatabaseHas('peserta_acaras', [
             'pengirim' => $nomorBaru['from'], 'peran' => 'ms', 'kelompok_id' => $this->kelompok->id,
-            'konfirmasi_at' => null, 'hadir_at' => '2026-12-16 11:30:00',
+            'konfirmasi_at' => null, 'hadir_at' => '2026-12-16 13:00:00',
         ]);
     }
 
-    public function test_hari_acara_daftar_hadir_baru_dibuka_pukul_18(): void
+    public function test_hari_acara_daftar_hadir_baru_dibuka_pukul_1930(): void
     {
         $this->kirim('HADIR');
         $this->kirim('Budi Santoso');
         $this->kirim('4');
 
-        $this->travelTo(Carbon::parse('2026-12-16 10:59:00', 'UTC'));
-        $this->assertStringEndsWith("Daftar hadir dibuka pukul 18.00 WIB, kirim *HADIR* lagi saat itu.", $this->kirim('HADIR'));
+        $this->travelTo(Carbon::parse('2026-12-16 12:29:00', 'UTC'));
+        $this->assertStringEndsWith("Daftar hadir dibuka pukul 19.30 WIB, kirim *HADIR* lagi saat itu.", $this->kirim('HADIR'));
         $this->assertNull(PesertaAcara::sole()->hadir_at);
 
-        $this->travelTo(Carbon::parse('2026-12-16 11:00:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-16 12:30:00', 'UTC'));
         $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('HADIR'));
         $this->assertNotNull(PesertaAcara::sole()->hadir_at);
     }
@@ -152,11 +152,11 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame("Sudah tercatat konfirmasi pukul 08:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
             $this->kirim('HADIR'));
 
-        $this->travelTo(Carbon::parse('2026-12-16 12:12:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-16 13:12:00', 'UTC'));
         $this->kirim('HADIR');
         $awal = PesertaAcara::sole();
         $this->travel(2)->minutes();
-        $this->assertSame("Sudah tercatat hadir pukul 19:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
+        $this->assertSame("Sudah tercatat hadir pukul 20:12 WIB:\n*Budi Santoso* · Pengurus PPG\n\nData salah? Balas *ubah*.",
             $this->kirim('HADIR'));
         $this->assertSame(self::PEMBUKA.'Daftar hadir — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:', $this->kirim('ubah'));
         $this->kirim('Budiman Santoso');
@@ -193,12 +193,12 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertStringContainsString("*Inge Sabrina* · MS · Kelompok Uji\n", $this->kirim('1'));
     }
 
-    public function test_isian_konfirmasi_yang_selesai_sesudah_18_tetap_konfirmasi(): void
+    public function test_isian_konfirmasi_yang_selesai_sesudah_jam_hadir_tetap_konfirmasi(): void
     {
-        $this->travelTo(Carbon::parse('2026-12-16 10:50:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-16 12:20:00', 'UTC'));
         $this->kirim('HADIR');
         $this->kirim('Budi Santoso');
-        $this->travelTo(Carbon::parse('2026-12-16 11:05:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-16 12:35:00', 'UTC'));
         $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
         $this->assertNull(PesertaAcara::sole()->hadir_at);
         $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('HADIR'));
@@ -333,12 +333,12 @@ class AbsenAcaraWaTest extends TestCase
                 'pengirim' => self::NOMOR.$i,
                 'kelompok_id' => $peran === 'ppg' ? null : $this->kelompok->id,
                 'konfirmasi_at' => now(),
-                'hadir_at' => $peran === 'mt' ? '2026-12-16 11:12:00' : null,
+                'hadir_at' => $peran === 'mt' ? '2026-12-16 12:42:00' : null,
             ]);
         }
         $rekap = app(RekapAcaraPdf::class);
         $sebelum = $rekap->tampilan(now('Asia/Jakarta'));
-        $sesudah = $rekap->tampilan(Carbon::parse('2026-12-16 19:00:00', 'Asia/Jakarta'));
+        $sesudah = $rekap->tampilan(Carbon::parse('2026-12-16 20:00:00', 'Asia/Jakarta'));
         $this->assertSame('1/1', $sebelum->getData()['ringkasan']['Kelompok lengkap']);
         $this->assertSame([
             'Slot terkonfirmasi' => '2/2',
@@ -349,6 +349,6 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertStringNotContainsString(self::NOMOR, $html);
         $this->assertStringNotContainsString($nama, $html);
         $this->assertSame(4, substr_count($html, e($nama)));
-        $this->assertStringContainsString('Hadir 18:12', $html);
+        $this->assertStringContainsString('Hadir 19:42', $html);
     }
 }
