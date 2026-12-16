@@ -78,7 +78,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame("Silakan pilih *Kelompok* di Desa *Desa Uji* (balas *angka saja*):\n1. Kelompok Uji", $this->kirim('1'));
         Kelompok::create(['desa_id' => $this->kelompok->desa_id, 'nama' => 'Kelompok Awal']);
         $this->assertSame("✅ *Konfirmasi tercatat*\n*Budi Santoso* · Koordinator guru generus · Kelompok Uji\n\n"
-            ."الحمدلله جزا كم الله خيرا 🙏\nRabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
+            ."الحمدلله جزا كم الله خيرا 🙏\nRabu, 16 Des pukul 19.30 WIB di lokasi, pindai QR atau kirim *HADIR* lagi untuk daftar hadir.\nData salah? Balas *ubah*.", $this->kirim('1'));
         $peserta = PesertaAcara::sole();
         $this->assertSame($this->kelompok->id, $peserta->kelompok_id);
         $this->assertSame('2026-12-14 01:12:00', $peserta->konfirmasi_at->toDateTimeString());
@@ -141,6 +141,9 @@ class AbsenAcaraWaTest extends TestCase
         $this->travelTo(Carbon::parse('2026-12-16 12:29:00', 'UTC'));
         $this->assertStringEndsWith("Daftar hadir dibuka pukul 19.30 WIB, kirim *HADIR* lagi saat itu.", $this->kirim('HADIR'));
         $this->assertNull(PesertaAcara::sole()->hadir_at);
+        // Nomor baru: catatan jam di atas, pertanyaan nama tetap baris terakhir.
+        $this->assertSame(self::PEMBUKA."Daftar hadir baru dibuka pukul 19.30 WIB.\n\nKonfirmasi kehadiran dulu — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:",
+            $this->kirim('HADIR', ['from' => '628000000009']));
 
         $this->travelTo(Carbon::parse('2026-12-16 12:30:00', 'UTC'));
         $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('HADIR'));

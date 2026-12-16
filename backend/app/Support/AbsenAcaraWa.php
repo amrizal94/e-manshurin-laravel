@@ -49,15 +49,19 @@ class AbsenAcaraWa
         $hariH = $hari === self::ACARA['tanggal'];
         $fase = $hariH && $lokal->format('H:i') >= self::ACARA['hadir_mulai'] ? 'hadir' : 'konfirmasi';
 
-        $balasan = Cache::lock($kunci.':lock', 15)->block(5,
+        return Cache::lock($kunci.':lock', 15)->block(5,
             fn () => $this->proses($kunci, $pengirim, $pesan, $mulai ? '' : null, $fase, $sekarang));
+    }
 
-        // Hari acara tapi daftar hadir belum dibuka: jangan sampai peserta mengira sudah absen.
-        if ($balasan !== null && $mulai && $hariH && $fase === 'konfirmasi') {
-            $balasan .= "\n\nDaftar hadir dibuka pukul ".str_replace(':', '.', self::ACARA['hadir_mulai']).' WIB, kirim *HADIR* lagi saat itu.';
-        }
+    /** Hari acara, sebelum daftar hadir dibuka: jangan sampai peserta mengira sudah absen. */
+    private function sebelumHadir(string $fase): bool
+    {
+        return $fase === 'konfirmasi' && now()->setTimezone(config('app.zona_lokal'))->toDateString() === self::ACARA['tanggal'];
+    }
 
-        return $balasan;
+    private function jamHadir(): string
+    {
+        return str_replace(':', '.', self::ACARA['hadir_mulai']).' WIB';
     }
 
     private function proses(string $kunci, string $pengirim, string $pesan, ?string $namaAwal, string $fase, Carbon $sekarang): ?string
@@ -85,6 +89,9 @@ class AbsenAcaraWa
                 $sesi = ['langkah' => 'sudah'];
                 $jam = $waktu->setTimezone(config('app.zona_lokal'))->format('H:i');
                 $balasan = "Sudah tercatat {$fase} pukul {$jam} WIB:\n".$this->identitas($peserta)."\n\nData salah? Balas *ubah*.";
+                if ($this->sebelumHadir($fase)) {
+                    $balasan .= "\n\nDaftar hadir dibuka pukul {$this->jamHadir()}, kirim *HADIR* lagi saat itu.";
+                }
             } elseif ($fase === 'hadir' && ($peserta->exists || isset($sesi['data'])) && $this->wajibLokasi()) {
                 // Ditolak karena jauh lalu HADIR lagi di lokasi: cukup minta lokasi, data isian tetap.
                 $sesi = ['langkah' => 'lokasi'] + array_intersect_key($sesi, ['data' => true]);
@@ -192,9 +199,12 @@ class AbsenAcaraWa
     private function tanyaNama(string $fase): string
     {
         $aksi = $fase === 'hadir' ? 'Daftar hadir' : 'Konfirmasi kehadiran';
+        // Pertanyaan harus di baris terakhir: catatan jam di atasnya (16 Des, peserta berhenti mengira disuruh menunggu).
+        $catatan = $this->sebelumHadir($fase) ? "Daftar hadir baru dibuka pukul {$this->jamHadir()}.\n\n" : '';
+        $aksi .= $catatan === '' ? '' : ' dulu';
 
         return 'Assalamualaikum 🙏'."\n*".self::ACARA['nama']."* (Rabu, 16 Des)\n\n"
-            ."{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:";
+            ."{$catatan}{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:";
     }
 
     private function isiNama(array &$sesi, string $nama): string
@@ -304,6 +314,6 @@ class AbsenAcaraWa
 
         return $fase === 'hadir'
             ? "✅ *Kehadiran tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\nData salah? Balas *ubah*."
-            : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\nRabu, 16 Des silakan pindai QR di lokasi untuk daftar hadir.\nData salah? Balas *ubah*.";
+            : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\nRabu, 16 Des pukul {$this->jamHadir()} di lokasi, pindai QR atau kirim *HADIR* lagi untuk daftar hadir.\nData salah? Balas *ubah*.";
     }
 }
