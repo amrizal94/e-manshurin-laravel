@@ -183,6 +183,27 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame('Kirim panduan format', $this->kirim('Siap', $lain));
     }
 
+    public function test_balasan_telat_dua_jam_dengan_titik_tetap_melanjutkan_isian(): void
+    {
+        $this->kirim('HADIR');
+        $this->kirim('Inge Sabrina');
+        $this->travel(2)->hours();
+        $this->assertSame("Silakan pilih *Desa* (balas *angka saja*):\n1. Desa Uji", $this->kirim('3.'));
+        $this->kirim('1)');
+        $this->assertStringContainsString("*Inge Sabrina* · MS · Kelompok Uji\n", $this->kirim('1'));
+    }
+
+    public function test_isian_konfirmasi_yang_selesai_sesudah_18_tetap_konfirmasi(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-16 10:50:00', 'UTC'));
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
+        $this->travelTo(Carbon::parse('2026-12-16 11:05:00', 'UTC'));
+        $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
+        $this->assertNull(PesertaAcara::sole()->hadir_at);
+        $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('HADIR'));
+    }
+
     public function test_ubah_tetap_jalan_setelah_sesi_cache_habis(): void
     {
         $this->kirim('HADIR');

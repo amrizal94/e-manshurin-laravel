@@ -58,7 +58,7 @@ class AbsenAcaraWa
         $perintah = strtolower($pesan);
         $langkah = $sesi['langkah'] ?? null;
 
-        // Sesi cache habis (10 menit) tapi peserta sudah terdaftar: "ubah" tetap boleh.
+        // Sesi cache habis (3 jam) tapi peserta sudah terdaftar: "ubah" tetap boleh.
         if ($langkah === null && $perintah === 'ubah' && $this->peserta($pengirim)->exists) {
             $langkah = 'sudah';
         }
@@ -75,7 +75,7 @@ class AbsenAcaraWa
                 $sesi = ['langkah' => 'sudah'];
                 $balasan = $this->selesai($peserta, $fase);
             } else {
-                $sesi = ['langkah' => 'nama'];
+                $sesi = ['langkah' => 'nama', 'fase' => $fase];
                 $balasan = $this->tanyaNama($fase); // teks sesudah HADIR diabaikan ("Hadir pak" jangan jadi nama)
             }
         } elseif ($langkah === null) {
@@ -89,15 +89,17 @@ class AbsenAcaraWa
             if ($perintah !== 'ubah') {
                 return null;
             }
-            $sesi = ['langkah' => 'nama', 'ubah' => true];
+            $sesi = ['langkah' => 'nama', 'ubah' => true, 'fase' => $fase];
             $balasan = $this->tanyaNama($fase);
         } elseif ($langkah === 'nama') {
             $balasan = $this->isiNama($sesi, $pesan);
         } else {
-            $balasan = $this->isiPilihan($sesi, $pesan, $pengirim, $fase, $sekarang);
+            // Fase saat isian dimulai: konfirmasi 17.50 yang selesai 18.05 tetap konfirmasi, bukan hadir.
+            $balasan = $this->isiPilihan($sesi, $pesan, $pengirim, $sesi['fase'] ?? $fase, $sekarang);
         }
 
-        Cache::put($kunci, $sesi, 10 * 60);
+        // 3 jam: balasan yang telat (mis. "3" dua jam kemudian) tetap melanjutkan isian, tidak diam.
+        Cache::put($kunci, $sesi, 3 * 60 * 60);
 
         return $balasan;
     }
@@ -134,7 +136,8 @@ class AbsenAcaraWa
 
     private function isiPilihan(array &$sesi, string $pesan, string $pengirim, string $fase, Carbon $sekarang): string
     {
-        $pilihan = ctype_digit($pesan) ? ($sesi['pilihan'][(int) $pesan - 1] ?? null) : null;
+        // "3", "3." dan "3)" sama-sama diterima.
+        $pilihan = preg_match('/^(\d+)[.)]?$/', $pesan, $m) ? ($sesi['pilihan'][(int) $m[1] - 1] ?? null) : null;
         if ($pilihan === null) {
             return "Pilihan belum sesuai 🙏 Mohon balas *angka saja* sesuai daftar.\n\n".$sesi['pertanyaan'];
         }
