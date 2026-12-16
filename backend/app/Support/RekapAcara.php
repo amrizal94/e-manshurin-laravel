@@ -20,7 +20,7 @@ class RekapAcara
             ->get(['id', 'desa_id', 'nama'])->sortBy('desa.nama', SORT_NATURAL | SORT_FLAG_CASE)->values();
         $peserta = PesertaAcara::where('acara', AbsenAcaraWa::ACARA['kode'])->orderBy('nama')->orderBy('id');
         if (! $user) {
-            $peserta->select(['nama', 'peran', 'kelompok_id', 'konfirmasi_at', 'hadir_at']);
+            $peserta->select(['nama', 'peran', 'kelompok_id', 'konfirmasi_at', 'hadir_at', 'hadir_lat', 'hadir_lng']);
         }
 
         $perKelompok = (clone $peserta)->whereIn('kelompok_id', $kelompoks->pluck('id'))->get()->groupBy('kelompok_id');

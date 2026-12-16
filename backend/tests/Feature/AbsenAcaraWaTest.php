@@ -271,6 +271,10 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertNull(PesertaAcara::sole()->hadir_at);
         $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('', self::LOKASI_DEKAT));
         $this->assertNotNull(PesertaAcara::sole()->hadir_at);
+        $this->assertSame([-7.8449, 112.0647], [PesertaAcara::sole()->hadir_lat, PesertaAcara::sole()->hadir_lng]);
+        $html = app(RekapAcaraPdf::class)->tampilan(now('Asia/Jakarta'))->render();
+        $this->assertStringContainsString('https://maps.google.com/?q=-7.8449,112.0647', $html);
+        $this->assertMatchesRegularExpression('/lokasi ±\d+ m/', $html);
 
         // Datang tanpa konfirmasi: data ditahan di sesi sampai lokasi lolos.
         $baru = ['from' => '628000000002'];

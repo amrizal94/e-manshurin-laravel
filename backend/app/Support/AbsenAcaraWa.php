@@ -188,7 +188,9 @@ class AbsenAcaraWa
 
             $peserta = $this->peserta($pengirim);
             $peserta->fill($sesi['data'] ?? []);
-            $peserta->hadir_at ??= now();
+            if ($peserta->hadir_at === null) { // koordinat disimpan untuk link peta di rekap PDF (permintaan panitia 16 Des)
+                $peserta->fill(['hadir_at' => now(), 'hadir_lat' => $lat, 'hadir_lng' => $lng]);
+            }
             $peserta->save();
             Cache::put($kunci, ['langkah' => 'sudah'], 3 * 60 * 60);
 
@@ -208,7 +210,7 @@ class AbsenAcaraWa
     }
 
     /** Jarak (meter) ke titik acara, rumus haversine. */
-    private function jarak(float $lat, float $lng): float
+    public static function jarak(float $lat, float $lng): float
     {
         [$lat0, $lng0] = self::ACARA['lokasi'];
         $a = sin(deg2rad($lat - $lat0) / 2) ** 2
