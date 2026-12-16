@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\LaporanBulanan;
+use App\Models\Setting;
 use App\Support\SheetsMonev;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\RequestException;
@@ -24,6 +25,12 @@ class KirimMonev extends Command
 
     public function handle(SheetsMonev $monev): int
     {
+        if (Setting::get('gladi') !== null) {
+            $this->info('mode gladi: Monev ditahan');
+
+            return self::SUCCESS;
+        }
+
         $terkirim = 0;
         $gagal = 0;
 
