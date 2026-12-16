@@ -171,7 +171,20 @@ class AbsenAcaraWa
             $sesi = Cache::get($kunci, []);
             $langkah = $sesi['langkah'] ?? null;
             if ($langkah !== 'lokasi' && $langkah !== 'cek') {
-                return null;
+                // Lokasi dikirim tanpa HADIR dulu (16 Des: 6 peserta didiamkan bot): yang sudah konfirmasi langsung diproses.
+                $lokal = now(config('app.zona_lokal'));
+                $faseHadir = $lokal->toDateString() === self::ACARA['tanggal'] && $lokal->format('H:i') >= self::ACARA['hadir_mulai'];
+                if (! in_array($langkah, [null, 'sudah'], true) || ! $faseHadir || ! $this->wajibLokasi()) {
+                    return null;
+                }
+                $terdaftar = $this->peserta($pengirim);
+                if (! $terdaftar->exists) {
+                    return 'Untuk daftar hadir, kirim kata *HADIR* dulu, lalu kirim lokasi 🙏';
+                }
+                if ($terdaftar->hadir_at !== null) {
+                    return null;
+                }
+                $sesi = [];
             }
             $jarak = (int) round($this->jarak($lat, $lng));
             $batas = self::ACARA['radius_m'];

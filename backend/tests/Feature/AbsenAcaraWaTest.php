@@ -257,6 +257,25 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertDatabaseCount('peserta_acaras', 0);
     }
 
+    public function test_lokasi_tanpa_hadir_diproses_untuk_peserta_terkonfirmasi(): void
+    {
+        Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
+        $this->kirim('4');
+        $this->assertSame('Diabaikan', $this->kirim('', self::LOKASI_DEKAT)); // sebelum jam hadir: diam
+
+        $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
+        $this->assertStringContainsString('dari tempat acara (batas 200 m)', $this->kirim('', self::LOKASI_JAUH));
+        $this->assertNull(PesertaAcara::sole()->hadir_at);
+        $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('', self::LOKASI_DEKAT));
+        $this->assertNotNull(PesertaAcara::sole()->hadir_lat);
+        $this->assertSame('Diabaikan', $this->kirim('', self::LOKASI_DEKAT)); // sudah hadir: diam
+
+        $this->assertStringContainsString('kirim kata *HADIR* dulu', $this->kirim('', self::LOKASI_DEKAT + ['from' => '628000000009']));
+        $this->assertDatabaseCount('peserta_acaras', 1);
+    }
+
     public function test_saklar_lokasi_menahan_daftar_hadir_sampai_lokasi_di_area(): void
     {
         Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
