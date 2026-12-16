@@ -210,6 +210,35 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('Pilih jenjang', $this->kirim('1'));
     }
 
+    public function test_menu_4_lapor_hasil_munaqosah_sampai_tersimpan(): void
+    {
+        $this->koordinator();
+
+        $this->assertStringContainsString('4. Lapor hasil munaqosah', $this->kirim('menu'));
+        $this->assertStringContainsString('[1/7] Laporan hasil munaqosah *Semester*', $this->kirim('4'));
+        $this->assertStringContainsString('Balas 1 atau 2.', $this->kirim('3'));
+        $this->assertStringContainsString('[2/7] Pilih *jenjang* (1 PAUD-TK, 2 Kelas 1', $this->kirim('1'));
+        $this->assertStringContainsString('[3/7] Jumlah peserta munaqosah *Kelas 1*?', $this->kirim('2'));
+        $this->assertStringContainsString('[4/7]', $this->kirim('5'));
+        $this->assertStringContainsString('Tidak boleh lebih dari 5.', $this->kirim('6'));
+        $this->assertStringContainsString('[5/7]', $this->kirim('4'));
+        $this->assertStringContainsString('[6/7]', $this->kirim('1'));
+        $this->assertStringContainsString('Maaf, jumlah tidak cocok: 4 lulus + 1 mengulang + 1 tidak hadir = 6 (peserta: 5). [6/7]', $this->kirim('1'));
+        $this->assertStringContainsString('[7/7]', $this->kirim('0'));
+        $ringkasan = $this->kirim('Fatih hafalan perlu dibimbing');
+        $this->assertStringContainsString('3 Peserta 5 · 4 Lulus 4 · 5 Mengulang 1 · 6 Tidak hadir 0', $ringkasan);
+        $this->assertStringContainsString('[2/7]', $this->kirim('ubah 2'));
+        $this->assertStringContainsString('2 Kelas 2', $this->kirim('3'));
+        $this->assertDatabaseCount('laporan_munaqosahs', 0);
+
+        $this->assertStringContainsString('laporan hasil munaqosah Kelas 2 Semester 1 kelompok Kelompok Uji tersimpan', $this->kirim('ya'));
+        $this->assertDatabaseHas('laporan_munaqosahs', [
+            'kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => 'caberawit_2',
+            'peserta' => 5, 'lulus' => 4, 'mengulang' => 1, 'tidak_hadir' => 0, 'catatan' => 'Fatih hafalan perlu dibimbing',
+        ]);
+        $this->assertStringContainsString('Balas angka:', $this->kirim('menu'));
+    }
+
     public function test_nomor_tidak_terdaftar_hanya_menerima_panduan_izin(): void
     {
         $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');

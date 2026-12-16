@@ -27,7 +27,7 @@ class BotLaporanWa
         11 => ['tindak_lanjut', 'Tindak lanjut'],
     ];
 
-    public function __construct(private SimpanLaporanBulanan $simpan) {}
+    public function __construct(private SimpanLaporanBulanan $simpan, private BotMunaqosahWa $munaqosah) {}
 
     public function balas(KoordinatorWa $koordinator, string $pesan): string
     {
@@ -52,7 +52,7 @@ class BotLaporanWa
         $sesiBaru = ($sesi['koordinator'] ?? null) !== $koordinator->id;
         if ($sesiBaru) {
             // Angka menu juga bisa langsung dikirim, misalnya setelah menerima pengingat.
-            $perintah = in_array($perintah, ['1', '2', '3'], true) ? $perintah : 'menu';
+            $perintah = in_array($perintah, ['1', '2', '3', '4'], true) ? $perintah : 'menu';
         }
         if ($perintah === 'menu' || $sesiBaru) {
             $sesi = ['koordinator' => $koordinator->id, 'langkah' => 'menu'];
@@ -68,6 +68,8 @@ class BotLaporanWa
             'isian' => $this->isi($kelompok, $sesi, $pesan),
             'ringkasan' => $this->periksa($kelompok, $sesi, $perintah),
             'lanjut' => $this->lanjut($kelompok, $sesi, $perintah),
+            'mq' => $this->munaqosah->isi($sesi, $pesan),
+            'mq_ringkasan' => $this->munaqosah->periksa($koordinator, $kelompok, $sesi, $perintah),
         };
         Cache::put($kunci, $sesi, 30 * 60);
 
@@ -77,13 +79,16 @@ class BotLaporanWa
     private function menu(Kelompok $kelompok): string
     {
         return "Assalamualaikum 🙏 *E-Manshurin*\nKelompok: *{$kelompok->nama}*\n\n"
-            ."Balas angka:\n1. Lapor bulanan\n2. Revisi laporan\n3. Rekap kelompok saya";
+            ."Balas angka:\n1. Lapor bulanan\n2. Revisi laporan\n3. Rekap kelompok saya\n4. Lapor hasil munaqosah";
     }
 
     private function pilihMenu(Kelompok $kelompok, array &$sesi, string $pesan): string
     {
-        if (! in_array($pesan, ['1', '2', '3'], true)) {
-            return $this->galat($this->menu($kelompok), 'Balas dengan angka 1 sampai 3.');
+        if (! in_array($pesan, ['1', '2', '3', '4'], true)) {
+            return $this->galat($this->menu($kelompok), 'Balas dengan angka 1 sampai 4.');
+        }
+        if ($pesan === '4') {
+            return $this->munaqosah->mulai($sesi);
         }
 
         $sekarang = now(config('app.zona_lokal'))->startOfMonth();
