@@ -202,7 +202,9 @@ class AbsenAcaraWa
         if (preg_match('/[\r\n]/', $nama)) {
             return 'Mohon tulis *satu nama saja* dalam satu baris, tanpa desa/kelompok 🙏 Orang kedua silakan kirim *HADIR* dari HP sendiri.';
         }
-        if (mb_strlen($nama) > 100 || preg_match_all('/\p{L}/u', $nama) < 3) {
+        // "UDAH" sempat tercatat sebagai nama (15 Des): jawaban pendek seperti ini bukan nama.
+        $bukanNama = preg_match('/^(u?dah|sudah|sdh|ok[ey]*|siap|sip|ya|iya|nggih|selesai|done|(terima ?|ma)kasih)\W*$/iu', $nama);
+        if ($bukanNama || mb_strlen($nama) > 100 || preg_match_all('/\p{L}/u', $nama) < 3) {
             return 'Mohon tulis *nama lengkap* Bapak/Ibu (3–100 huruf):';
         }
 

@@ -186,6 +186,14 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame('Kirim panduan format', $this->kirim('Siap', $lain));
     }
 
+    public function test_jawaban_pendek_bukan_nama_ditolak(): void
+    {
+        $this->kirim('HADIR');
+        $this->assertStringContainsString('*nama lengkap*', $this->kirim('UDAH'));
+        $this->assertStringContainsString('*nama lengkap*', $this->kirim('oke 🙏'));
+        $this->assertStringContainsString('pilih peran', $this->kirim('Udayana Putri'));
+    }
+
     public function test_hadir_sesudah_salam_tetap_memulai_isian(): void
     {
         $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim("ASSALAMUALAIKUM\nHADIR"));
