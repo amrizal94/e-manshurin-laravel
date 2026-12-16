@@ -50,7 +50,8 @@ class WaController extends Controller
         ]);
 
         $dari = $data['from'] ?? null;
-        if ($data['event'] !== 'message.received' || ! $dari || ($data['type'] ?? 'text') !== 'text'
+        $jenis = $data['type'] ?? 'text';
+        if ($data['event'] !== 'message.received' || ! $dari || ! in_array($jenis, ['text', 'location'], true)
             || filled($request->input('group'))) {
             return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
@@ -59,6 +60,20 @@ class WaController extends Controller
         if ((is_string($id) || is_int($id)) && filled($id)
             && ! Cache::add('wa:pesan:'.hash('sha256', (string) $id), true, 600)) {
             return response()->json(['success' => true, 'message' => 'Diabaikan']);
+        }
+
+        // Pesan lokasi hanya untuk daftar hadir acara (filter lokasi).
+        if ($jenis === 'location') {
+            $lat = $request->input('lat');
+            $lng = $request->input('lng');
+            $balasan = is_numeric($lat) && is_numeric($lng)
+                ? $acara->lokasi(NomorWa::idPengirim($dari), (float) $lat, (float) $lng) : null;
+            if ($balasan === null) {
+                return response()->json(['success' => true, 'message' => 'Diabaikan']);
+            }
+            $this->balas($dari, $balasan);
+
+            return response()->json(['success' => true, 'message' => $balasan]);
         }
 
         $pesan = trim($data['message'] ?? '');

@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Desa;
 use App\Models\Kelompok;
 use App\Models\PesertaAcara;
+use App\Models\Setting;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -18,7 +19,12 @@ class AbsenAcaraWa
         'konfirmasi_mulai' => '2026-12-13',
         'tanggal' => '2026-12-16',
         'hadir_mulai' => '19:30', // WIB; pesan sebelumnya pada hari acara = konfirmasi
+        'lokasi' => [-7.8453415, 112.0647298], // PP Nurul Huda Al Manshurin Kresek (Maps dari panitia)
+        'radius_m' => 200,
     ];
+
+    /** Setting '1' = daftar hadir wajib kirim lokasi WA dalam radius_m. Bawaan mati. */
+    public const SAKLAR_LOKASI = 'acara_lokasi';
 
     public function balas(string $pengirim, string $pesan): ?string
     {
@@ -63,6 +69,13 @@ class AbsenAcaraWa
             $langkah = 'sudah';
         }
 
+        // Uji filter lokasi tanpa menulis data (untuk panitia, kapan saja selama masa acara).
+        if ($perintah === 'cek lokasi') {
+            Cache::put($kunci, ['langkah' => 'cek'], 3 * 60 * 60);
+
+            return $this->tanyaLokasi();
+        }
+
         if ($namaAwal !== null) {
             $peserta = $this->peserta($pengirim);
             $kolom = $fase.'_at';
@@ -70,6 +83,10 @@ class AbsenAcaraWa
                 $sesi = ['langkah' => 'sudah'];
                 $jam = $waktu->setTimezone(config('app.zona_lokal'))->format('H:i');
                 $balasan = "Sudah tercatat {$fase} pukul {$jam} WIB:\n".$this->identitas($peserta)."\n\nData salah? Balas *ubah*.";
+            } elseif ($fase === 'hadir' && ($peserta->exists || isset($sesi['data'])) && $this->wajibLokasi()) {
+                // Ditolak karena jauh lalu HADIR lagi di lokasi: cukup minta lokasi, data isian tetap.
+                $sesi = ['langkah' => 'lokasi'] + array_intersect_key($sesi, ['data' => true]);
+                $balasan = $this->tanyaLokasi();
             } elseif ($peserta->exists && $fase === 'hadir') {
                 $peserta->update(['hadir_at' => $sekarang]);
                 $sesi = ['langkah' => 'sudah'];
@@ -91,6 +108,8 @@ class AbsenAcaraWa
             }
             $sesi = ['langkah' => 'nama', 'ubah' => true, 'fase' => $fase];
             $balasan = $this->tanyaNama($fase);
+        } elseif ($langkah === 'lokasi' || $langkah === 'cek') {
+            $balasan = $this->tanyaLokasi();
         } elseif ($langkah === 'nama') {
             $balasan = $this->isiNama($sesi, $pesan);
         } else {
@@ -102,6 +121,65 @@ class AbsenAcaraWa
         Cache::put($kunci, $sesi, 3 * 60 * 60);
 
         return $balasan;
+    }
+
+    /** Pesan lokasi WA: hanya dipakai bila sesi menunggu lokasi (daftar hadir atau "cek lokasi"). */
+    public function lokasi(string $pengirim, float $lat, float $lng): ?string
+    {
+        $hari = now(config('app.zona_lokal'))->toDateString();
+        if ($hari > self::ACARA['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
+            return null;
+        }
+        $kunci = 'wa:acara:'.hash_hmac('sha256', $pengirim, config('app.key'));
+
+        return Cache::lock($kunci.':lock', 15)->block(5, function () use ($kunci, $pengirim, $lat, $lng) {
+            $sesi = Cache::get($kunci, []);
+            $langkah = $sesi['langkah'] ?? null;
+            if ($langkah !== 'lokasi' && $langkah !== 'cek') {
+                return null;
+            }
+            $jarak = (int) round($this->jarak($lat, $lng));
+            $batas = self::ACARA['radius_m'];
+            if ($langkah === 'cek') {
+                Cache::forget($kunci);
+
+                return "📍 Jarak dari lokasi acara ±{$jarak} m (batas {$batas} m): "
+                    .($jarak <= $batas ? 'bisa daftar hadir ✅' : 'di luar area, belum bisa daftar hadir ❌');
+            }
+            if ($jarak > $batas) {
+                return "📍 Lokasi Bapak/Ibu ±{$jarak} m dari tempat acara (batas {$batas} m).\n"
+                    .'Daftar hadir hanya bisa di lokasi acara. Kirim lokasi lagi setelah sampai, atau lapor ke panitia di meja hadir 🙏';
+            }
+
+            $peserta = $this->peserta($pengirim);
+            $peserta->fill($sesi['data'] ?? []);
+            $peserta->hadir_at ??= now();
+            $peserta->save();
+            Cache::put($kunci, ['langkah' => 'sudah'], 3 * 60 * 60);
+
+            return $this->selesai($peserta, 'hadir');
+        });
+    }
+
+    private function wajibLokasi(): bool
+    {
+        return Setting::get(self::SAKLAR_LOKASI) === '1';
+    }
+
+    private function tanyaLokasi(): string
+    {
+        return "📍 Satu langkah lagi: kirim *lokasi* Bapak/Ibu saat ini.\n"
+            .'Tekan 📎 (atau +) > *Lokasi* > *Kirim lokasi Anda saat ini*.';
+    }
+
+    /** Jarak (meter) ke titik acara, rumus haversine. */
+    private function jarak(float $lat, float $lng): float
+    {
+        [$lat0, $lng0] = self::ACARA['lokasi'];
+        $a = sin(deg2rad($lat - $lat0) / 2) ** 2
+            + cos(deg2rad($lat0)) * cos(deg2rad($lat)) * sin(deg2rad($lng - $lng0) / 2) ** 2;
+
+        return 6371000 * 2 * asin(sqrt($a));
     }
 
     private function peserta(string $pengirim): PesertaAcara
@@ -193,6 +271,12 @@ class AbsenAcaraWa
         $peserta->fill(['nama' => $sesi['nama'], 'peran' => $sesi['peran'], 'kelompok_id' => $kelompok?->id]);
         if (empty($sesi['ubah']) || $fase === 'hadir' || ! $peserta->exists) {
             $kolom = $fase.'_at';
+            if ($kolom === 'hadir_at' && ! $peserta->hadir_at && $this->wajibLokasi()) {
+                // Data ditahan di sesi sampai lokasi terbukti di area acara.
+                $sesi = ['langkah' => 'lokasi', 'data' => $peserta->only(['nama', 'peran', 'kelompok_id'])];
+
+                return $this->tanyaLokasi();
+            }
             $peserta->{$kolom} ??= $sekarang;
         }
         $peserta->save();

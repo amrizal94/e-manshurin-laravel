@@ -29,6 +29,9 @@ class AbsenAcaraWaTest extends TestCase
         ."izin (nama lengkap) (alasan)\n\nContoh:\nizin Budi Santoso ada acara keluarga\n\n"
         ."Nama harus sama persis dengan yang terdaftar ya. Terima kasih 🙏";
 
+    private const LOKASI_DEKAT = ['type' => 'location', 'message' => '', 'lat' => -7.8449, 'lng' => 112.0647]; // ±50 m
+    private const LOKASI_JAUH = ['type' => 'location', 'message' => '', 'lat' => -7.8167, 'lng' => 112.0117]; // ±6 km
+
     private Kelompok $kelompok;
     private int $idPesan = 0;
 
@@ -202,6 +205,47 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
         $this->assertNull(PesertaAcara::sole()->hadir_at);
         $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('HADIR'));
+    }
+
+    public function test_cek_lokasi_memberi_jarak_tanpa_menulis_data(): void
+    {
+        $this->assertStringContainsString('kirim *lokasi*', $this->kirim('cek lokasi'));
+        $this->assertStringContainsString('bisa daftar hadir ✅', $this->kirim('', self::LOKASI_DEKAT));
+        $this->assertSame('Diabaikan', $this->kirim('', self::LOKASI_DEKAT)); // tanpa sesi: lokasi diabaikan
+        $this->kirim('Cek Lokasi');
+        $this->assertStringContainsString('di luar area', $this->kirim('', self::LOKASI_JAUH));
+        $this->assertDatabaseCount('peserta_acaras', 0);
+    }
+
+    public function test_saklar_lokasi_menahan_daftar_hadir_sampai_lokasi_di_area(): void
+    {
+        Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
+        $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4')); // konfirmasi tak perlu lokasi
+
+        $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
+        $this->assertStringContainsString('kirim *lokasi*', $this->kirim('HADIR'));
+        $this->assertStringContainsString('kirim *lokasi*', $this->kirim('sudah di lokasi'));
+        $this->assertStringContainsString('dari tempat acara (batas 200 m)', $this->kirim('', self::LOKASI_JAUH));
+        $this->assertNull(PesertaAcara::sole()->hadir_at);
+        $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('', self::LOKASI_DEKAT));
+        $this->assertNotNull(PesertaAcara::sole()->hadir_at);
+
+        // Datang tanpa konfirmasi: data ditahan di sesi sampai lokasi lolos.
+        $baru = ['from' => '628000000002'];
+        $this->kirim('HADIR', $baru);
+        $this->kirim('Siti Aminah', $baru);
+        $this->kirim('3', $baru);
+        $this->kirim('1', $baru);
+        $this->assertStringContainsString('kirim *lokasi*', $this->kirim('1', $baru));
+        $this->kirim('', self::LOKASI_JAUH + $baru);
+        $this->assertDatabaseMissing('peserta_acaras', ['pengirim' => $baru['from']]);
+        $this->assertStringContainsString('kirim *lokasi*', $this->kirim('HADIR', $baru)); // tak mengulang isian
+        $this->assertStringContainsString("*Siti Aminah* · MS · Kelompok Uji\n", $this->kirim('', self::LOKASI_DEKAT + $baru));
+        $this->assertDatabaseHas('peserta_acaras', [
+            'pengirim' => $baru['from'], 'peran' => 'ms', 'kelompok_id' => $this->kelompok->id, 'konfirmasi_at' => null,
+        ]);
     }
 
     public function test_ubah_tetap_jalan_setelah_sesi_cache_habis(): void
