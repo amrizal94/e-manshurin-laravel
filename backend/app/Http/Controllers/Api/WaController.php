@@ -105,6 +105,9 @@ class WaController extends Controller
                 $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1] ?? '')));
             } elseif ($botAktif && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
                 $balasan = $bot->balas($koordinator, $pesan);
+            } elseif ($botAktif && preg_match('/^(lapor|menu)$/iD', $pesan)) {
+                // 16 Des gladi: pengurus PPG mengetik Lapor sebelum daftar dan didiamkan bot.
+                $balasan = 'Nomor ini belum terdaftar untuk laporan bulanan. Kirim: daftar KODE (kode kelompok dari pengurus) 🙏';
             } elseif (($balasan = $acara->pesanBebas($nomor, $pesan)) === null) {
                 // Dibisukan sementara atas permintaan pengguna (13 Des 2026, uji acara): panduan tak dikirim.
                 // $this->balas($dari, self::FORMAT_BANTUAN.($botAktif ? "\nKoordinator kelompok? Kirim: daftar KODE" : ''));

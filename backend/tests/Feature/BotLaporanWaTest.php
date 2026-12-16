@@ -213,11 +213,15 @@ class BotLaporanWaTest extends TestCase
     public function test_nomor_tidak_terdaftar_hanya_menerima_panduan_izin(): void
     {
         $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');
-        foreach (['menu', '1', 'batal'] as $pesan) {
+        foreach (['menu', 'Lapor'] as $pesan) {
+            $this->assertStringContainsString('belum terdaftar untuk laporan bulanan. Kirim: daftar KODE', $this->kirim($pesan));
+        }
+        Http::assertSentCount(2);
+        foreach (['1', 'batal'] as $pesan) {
             $this->assertSame('Kirim panduan format', $this->kirim($pesan));
         }
 
-        Http::assertNothingSent(); // panduan dibisukan sementara
+        Http::assertSentCount(2); // panduan umum tetap dibisukan
     }
 
     public function test_saklar_bot_mati_membalas_persis_seperti_sebelum_fitur_ada(): void
