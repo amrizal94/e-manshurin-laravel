@@ -29,17 +29,13 @@ class RekapAcaraPdf
         // Daftar hadir baru dibuka pukul hadir_mulai; sebelumnya "lengkap" = semua slot terkonfirmasi.
         $hariAcara = $dibuat->toDateString() > $data['acara']['tanggal']
             || ($dibuat->toDateString() === $data['acara']['tanggal'] && $dibuat->format('H:i') >= AbsenAcaraWa::ACARA['hadir_mulai']);
-        $terkonfirmasi = $hadir = 0;
-
-        $perDesa = $kelompok->map(function (array $baris) use ($slot, $hariAcara, &$terkonfirmasi, &$hadir) {
+        $perDesa = $kelompok->map(function (array $baris) use ($slot, $hariAcara) {
             $slotHadir = 0;
             $slotTerisi = 0;
             foreach ($slot as $kunci) {
-                $terkonfirmasi += (int) $baris[$kunci]->contains(fn ($orang) => $orang->konfirmasi_at !== null);
                 $slotHadir += (int) $baris[$kunci]->contains(fn ($orang) => $orang->hadir_at !== null);
                 $slotTerisi += (int) $baris[$kunci]->isNotEmpty();
             }
-            $hadir += $slotHadir;
             $baris['lengkap'] = ($hariAcara ? $slotHadir : $slotTerisi) === count($slot);
 
             return $baris;
@@ -50,10 +46,11 @@ class RekapAcaraPdf
 
             return ['nama' => $desa->nama, 'kelompok' => $daftar, 'lengkap' => $daftar->where('lengkap', true)->count()];
         });
-        $jumlahSlot = $kelompok->count() * count($slot);
+        // Ringkasan = jumlah ORANG (permintaan panitia 16 Des), bukan slot kelompok; termasuk pengurus PPG.
+        $orang = $kelompok->flatMap(fn (array $baris) => collect($slot)->flatMap(fn ($kunci) => $baris[$kunci]))->concat($data['ppg']);
         $ringkasan = [
-            'Slot terkonfirmasi' => "{$terkonfirmasi}/{$jumlahSlot}",
-            'Hadir' => "{$hadir}/{$jumlahSlot}",
+            'Konfirmasi' => $orang->whereNotNull('konfirmasi_at')->count().' orang',
+            'Hadir' => $orang->whereNotNull('hadir_at')->count().' orang',
             'Kelompok lengkap' => $desa->sum('lengkap').'/'.$kelompok->count(),
         ];
 

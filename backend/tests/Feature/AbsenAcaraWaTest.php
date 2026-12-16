@@ -361,7 +361,7 @@ class AbsenAcaraWaTest extends TestCase
             && $request['type'] === 'document'
             && $request['mimetype'] === 'application/pdf'
             && $request['filename'] === 'rekap-absensi-16des-0812.pdf'
-            && $request['caption'] === 'Slot terkonfirmasi 0/2 · Hadir 0/2 · Kelompok lengkap 0/1'
+            && $request['caption'] === 'Konfirmasi 0 orang · Hadir 0 orang · Kelompok lengkap 0/1'
             && str_starts_with(base64_decode($request['base64'], true), '%PDF-'));
 
         $this->travel(60)->seconds();
@@ -406,7 +406,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertCount(2, Http::recorded(fn ($request) => $request['type'] === 'document'));
     }
 
-    public function test_tampilan_rekap_mengamankan_nama_dan_menghitung_slot_bukan_orang(): void
+    public function test_tampilan_rekap_mengamankan_nama_dan_menghitung_orang(): void
     {
         $nama = '<script>Nama & Uji</script>';
         foreach (['koordinator', 'mt', 'ms', 'ppg'] as $i => $peran) {
@@ -425,8 +425,8 @@ class AbsenAcaraWaTest extends TestCase
         $sesudah = $rekap->tampilan(Carbon::parse('2026-12-16 20:00:00', 'Asia/Jakarta'));
         $this->assertSame('1/1', $sebelum->getData()['ringkasan']['Kelompok lengkap']);
         $this->assertSame([
-            'Slot terkonfirmasi' => '2/2',
-            'Hadir' => '1/2',
+            'Konfirmasi' => '4 orang',
+            'Hadir' => '1 orang',
             'Kelompok lengkap' => '0/1',
         ], $sesudah->getData()['ringkasan']);
         $html = $sesudah->render();
