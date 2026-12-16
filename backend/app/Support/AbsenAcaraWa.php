@@ -29,7 +29,9 @@ class AbsenAcaraWa
     public function balas(string $pengirim, string $pesan): ?string
     {
         $pesan = trim($pesan);
-        $mulai = preg_match('/^hadir\b(?:\s+(.*))?/is', $pesan, $m);
+        // Salam di depan boleh ("Assalamualaikum\nHADIR", "Assalamu'alaikum wr wb, hadir"); "tidak bisa hadir" tetap bukan.
+        $salam = "(?:as+[\\w']*|m?u?'?alaikum[\\w']*|wa?r[ao]hmatu[\\w']*|wa?bar[ao]katu[\\w']*|wr|wb|wa|selamat|pagi|siang|sore|malam|halo|hai)";
+        $mulai = preg_match("/^(?>(?:{$salam}\\W*)*)hadir\\b/iu", $pesan); // atomik: tanpa backtracking berlipat
         $sekarang = now();
         $lokal = $sekarang->copy()->setTimezone(config('app.zona_lokal'));
         $hari = $lokal->toDateString();
@@ -97,7 +99,7 @@ class AbsenAcaraWa
             }
         } elseif ($langkah === null) {
             // Salah ketik perintah (Absen, Hadirr, konfirmasi...): arahkan, jangan diam.
-            return preg_match('/hadi|absen|konfirm/i', $pesan) ? 'Untuk konfirmasi/daftar hadir acara, kirim kata *HADIR* 🙏' : null;
+            return preg_match('/hadi|absen|konfirm/i', $pesan) ? 'Untuk konfirmasi/daftar hadir acara, kirim kata *HADIR* saja 🙏' : null;
         } elseif ($perintah === 'batal' && $langkah !== 'sudah') {
             Cache::forget($kunci);
 

@@ -186,6 +186,14 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame('Kirim panduan format', $this->kirim('Siap', $lain));
     }
 
+    public function test_hadir_sesudah_salam_tetap_memulai_isian(): void
+    {
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim("ASSALAMUALAIKUM\nHADIR"));
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim("Assalamu'alaikum wr. wb. Hadir", ['from' => '628000000008']));
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('Selamat malam 🙏 hadir', ['from' => '628000000007']));
+        $this->assertStringContainsString('kirim kata *HADIR*', $this->kirim('Assalamualaikum, mohon maaf tidak bisa hadir', ['from' => '628000000009']));
+    }
+
     public function test_balasan_telat_dua_jam_dengan_titik_tetap_melanjutkan_isian(): void
     {
         $this->kirim('HADIR');
