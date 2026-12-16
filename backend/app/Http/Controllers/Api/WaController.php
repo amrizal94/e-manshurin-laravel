@@ -37,6 +37,11 @@ class WaController extends Controller
     private const NAMA_KEMBAR = "Ada lebih dari satu jamaah dengan nama itu, jadi izinnya belum bisa dicatat.\n\n"
         . "Tulis nama lengkapnya sesuai data, atau minta petugas kelompok yang mencatatkan izinnya. Terima kasih 🙏";
 
+    private const MENU_MATERI = "Materi Sosialisasi Munaqosah & Raport 🙏\n\n"
+        ."1. Materi sosialisasi munaqosah dan raport Caberawit\nhttps://s.id/munaqqosyah\n\n"
+        ."2. Video 29 karakter\nhttps://s.id/video29k\n\n"
+        ."3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik";
+
     /**
      * Webhook dari WA Gateway (D:\Projects\wa) — event "message.received".
      */
@@ -79,6 +84,13 @@ class WaController extends Controller
         $pesan = trim($data['message'] ?? '');
         if (preg_match('/^rekap(\s+(pdf|absen|absensi|acara))?$/i', $pesan) && RekapAcaraPdf::tersedia()) {
             return $this->rekapAcara($dari);
+        }
+
+        // Menu link materi acara 16 Des (permintaan Mas Agung): kata kunci materi/link, balasan satu pesan bernomor.
+        if (preg_match('/^(materi|link|tautan)$/i', $pesan)) {
+            $this->balas($dari, self::MENU_MATERI);
+
+            return response()->json(['success' => true, 'message' => self::MENU_MATERI]);
         }
 
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {

@@ -91,6 +91,21 @@ class WaApiTest extends TestCase
         Http::assertNothingSent(); // panduan dibisukan sementara
     }
 
+    public function test_kata_kunci_materi_dibalas_menu_tiga_link(): void
+    {
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+
+        foreach (['materi', 'Link'] as $kata) {
+            $this->kirimWebhook($this->payloadIzin($kata))->assertOk();
+        }
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($r) => str_contains($r['message'], '1. Materi sosialisasi')
+            && str_contains($r['message'], 'https://s.id/munaqqosyah')
+            && str_contains($r['message'], 'https://s.id/video29k')
+            && str_contains($r['message'], 'https://s.id/kurtendik'));
+    }
+
     public function test_event_test_dari_tombol_dashboard_tidak_422(): void
     {
         Http::fake();
