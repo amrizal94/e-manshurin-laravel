@@ -212,6 +212,8 @@ class AbsenAcaraWa
         if (preg_match('/[\r\n]/', $nama)) {
             return 'Mohon tulis *satu nama saja* dalam satu baris, tanpa desa/kelompok 🙏 Orang kedua silakan kirim *HADIR* dari HP sendiri.';
         }
+        // "nama : RIZKA ..." sempat tercatat apa adanya (16 Des): buang awalan "nama :" / "nama saya".
+        $nama = trim(preg_replace('/^nama\b(\s+saya)?\s*:?\s*/iu', '', $nama));
         // "UDAH" sempat tercatat sebagai nama (15 Des): jawaban pendek seperti ini bukan nama.
         $bukanNama = preg_match('/^(u?dah|sudah|sdh|ok[ey]*|siap|sip|ya|iya|nggih|selesai|done|(terima ?|ma)kasih)\W*$/iu', $nama);
         if ($bukanNama || mb_strlen($nama) > 100 || preg_match_all('/\p{L}/u', $nama) < 3) {
@@ -228,8 +230,8 @@ class AbsenAcaraWa
 
     private function isiPilihan(array &$sesi, string $pesan, string $pengirim, string $fase, Carbon $sekarang): string
     {
-        // "3", "3." dan "3)" sama-sama diterima.
-        $pilihan = preg_match('/^(\d+)[.)]?$/', $pesan, $m) ? ($sesi['pilihan'][(int) $m[1] - 1] ?? null) : null;
+        // "3", "3.", "3)" dan "2 MT" (angka lalu teks, 16 Des) sama-sama diterima; "3 3" tidak.
+        $pilihan = preg_match('/^(\d+)[.)]?(?:\s*\p{L}.*)?$/su', $pesan, $m) ? ($sesi['pilihan'][(int) $m[1] - 1] ?? null) : null;
         if ($pilihan === null) {
             return "Pilihan belum sesuai 🙏 Mohon balas *angka saja* sesuai daftar.\n\n".$sesi['pertanyaan'];
         }

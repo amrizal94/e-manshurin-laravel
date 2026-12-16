@@ -194,7 +194,12 @@ class AbsenAcaraWaTest extends TestCase
         $this->kirim('HADIR');
         $this->assertStringContainsString('*nama lengkap*', $this->kirim('UDAH'));
         $this->assertStringContainsString('*nama lengkap*', $this->kirim('oke 🙏'));
-        $this->assertStringContainsString('pilih peran', $this->kirim('Udayana Putri'));
+        $this->assertStringContainsString('*nama lengkap*', $this->kirim('Nama :'));
+        $this->assertStringContainsString('pilih peran', $this->kirim('nama : Udayana Putri'));
+        $this->assertStringContainsString('pilih *Desa*', $this->kirim('2 MT'));
+        $this->assertStringContainsString('Pilihan belum sesuai', $this->kirim('1 1'));
+        $this->kirim('1');
+        $this->assertStringContainsString("*Udayana Putri* · MT · Kelompok Uji\n", $this->kirim('1. Kelompok Uji'));
     }
 
     public function test_hadir_sesudah_salam_tetap_memulai_isian(): void
