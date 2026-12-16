@@ -19,7 +19,7 @@ class AbsenAcaraWa
         'konfirmasi_mulai' => '2026-12-13',
         'tanggal' => '2026-12-16',
         'hadir_mulai' => '19:30', // WIB; pesan sebelumnya pada hari acara = konfirmasi
-        'lokasi' => [-7.8453415, 112.0647298], // PP Nurul Huda Al Manshurin Kresek (Maps dari panitia)
+        'lokasi' => [-7.8452807, 112.0649259], // PP Nurul Huda Al Manshurin Kresek (koordinat dari panitia)
         'radius_m' => 200,
     ];
 
