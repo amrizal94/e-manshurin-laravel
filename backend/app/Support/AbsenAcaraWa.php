@@ -23,6 +23,11 @@ class AbsenAcaraWa
         'radius_m' => 200,
     ];
 
+    // Teks dirancang Gemini 16 Des. Jujur: pesan TIDAK diteruskan (penerusan = task U16).
+    public const PESAN_BEBAS = "Mohon maaf, pesan ini belum dipahami bot dan tidak diteruskan ke panitia 🙏\n"
+        ."Untuk mengganti data Bapak/Ibu sendiri, cukup balas *ubah*.\n"
+        .'Selain itu (ralat/ganti orang lain, hapus data, pertanyaan), silakan sampaikan langsung ke *meja hadir* panitia di lokasi malam ini (19.30 WIB).';
+
     /** Setting '1' = daftar hadir wajib kirim lokasi WA dalam radius_m. Bawaan mati. */
     public const SAKLAR_LOKASI = 'acara_lokasi';
 
@@ -51,6 +56,27 @@ class AbsenAcaraWa
 
         return Cache::lock($kunci.':lock', 15)->block(5,
             fn () => $this->proses($kunci, $pengirim, $pesan, $mulai ? '' : null, $fase, $sekarang));
+    }
+
+    /**
+     * Hari acara: kalimat bebas yang tak dikenali alur mana pun (ralat, ganti orang, pertanyaan) jangan jatuh diam
+     * (16 Des: 4 kasus ketahuan hanya karena dicari manual). Sekali per nomor per hari; salam/terima kasih dilewati.
+     */
+    public function pesanBebas(string $pengirim, string $pesan): ?string
+    {
+        $lokal = now()->setTimezone(config('app.zona_lokal'));
+        if ($pengirim === '' || $lokal->toDateString() !== self::ACARA['tanggal']) {
+            return null;
+        }
+        $sisa = preg_replace('/\b(as+\w*|w?a?\'?alaikum\w*|wa?r[ao]hmatu\w*|wa?bar[ao]katu\w*|wr|wb|terima|kasih|makasih'
+            .'|matur|nuwun|suwun|sembah|aamiin|amin|alhamdulillah\w*|jaza\w*|khoir\w*|siap|nggih|inggih|ok[ey]*|baik|sip'
+            .'|sudah|udah|ya|iya|pak|bu|bapak|ibu|mas|mbak|wkwk\w*|hehe\w*|haha\w*)\b/iu', '', mb_strtolower($pesan));
+        if (preg_match_all('/\p{L}/u', $sisa) < 10
+            || ! Cache::add('wa:acara:bebas:'.hash_hmac('sha256', $pengirim, config('app.key')), true, $lokal->copy()->endOfDay())) {
+            return null;
+        }
+
+        return self::PESAN_BEBAS;
     }
 
     /** Hari acara, sebelum daftar hadir dibuka: jangan sampai peserta mengira sudah absen. */
@@ -212,8 +238,8 @@ class AbsenAcaraWa
         if (preg_match('/[\r\n]/', $nama)) {
             return 'Mohon tulis *satu nama saja* dalam satu baris, tanpa desa/kelompok 🙏 Orang kedua silakan kirim *HADIR* dari HP sendiri.';
         }
-        // "nama : RIZKA ..." sempat tercatat apa adanya (16 Des): buang awalan "nama :" / "nama saya".
-        $nama = trim(preg_replace('/^nama\b(\s+saya)?\s*:?\s*/iu', '', $nama));
+        // "nama : RIZKA ..." dan "Bapak KRISNA ..." sempat tercatat apa adanya (16 Des): buang awalan itu.
+        $nama = trim(preg_replace('/^(nama\b(\s+saya)?\s*:?\s*)?((bapak|ibu|bpk|pak|bu)\.?\s+)?/iu', '', $nama));
         // "UDAH" sempat tercatat sebagai nama (15 Des): jawaban pendek seperti ini bukan nama.
         $bukanNama = preg_match('/^(u?dah|sudah|sdh|ok[ey]*|siap|sip|ya|iya|nggih|selesai|done|(terima ?|ma)kasih)\W*$/iu', $nama);
         if ($bukanNama || mb_strlen($nama) > 100 || preg_match_all('/\p{L}/u', $nama) < 3) {

@@ -195,11 +195,27 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertStringContainsString('*nama lengkap*', $this->kirim('UDAH'));
         $this->assertStringContainsString('*nama lengkap*', $this->kirim('oke 🙏'));
         $this->assertStringContainsString('*nama lengkap*', $this->kirim('Nama :'));
-        $this->assertStringContainsString('pilih peran', $this->kirim('nama : Udayana Putri'));
+        $this->assertStringContainsString('pilih peran', $this->kirim('nama : Bapak Udayana Putri'));
         $this->assertStringContainsString('pilih *Desa*', $this->kirim('2 MT'));
         $this->assertStringContainsString('Pilihan belum sesuai', $this->kirim('1 1'));
         $this->kirim('1');
         $this->assertStringContainsString("*Udayana Putri* · MT · Kelompok Uji\n", $this->kirim('1. Kelompok Uji'));
+    }
+
+    public function test_kalimat_bebas_hari_acara_diarahkan_sekali_per_nomor(): void
+    {
+        $ganti = 'Mohon maaf Niki atas nama Ebit diganti dengan Rosita, dikarenakan yang bersangkutan sakit 🙏';
+        $this->assertSame('Kirim panduan format', $this->kirim($ganti)); // sebelum hari acara: tetap diam
+
+        $this->travelTo(Carbon::parse('2026-12-16 05:00:00', 'UTC'));
+        $this->assertSame(AbsenAcaraWa::PESAN_BEBAS, $this->kirim($ganti));
+        $this->assertSame('Kirim panduan format', $this->kirim('Ngapunten di ralat jadi koordinator guru')); // sekali saja
+        $this->assertSame('Kirim panduan format', $this->kirim("Alhamdulillah sudah nggih pak, matur nuwun 🙏", ['from' => '628000000005']));
+        $this->assertSame('Kirim panduan format', $this->kirim("Waalaikumsalam warahmatullahi wabarakatuh", ['from' => '628000000005']));
+        $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('HADIR', ['from' => '628000000005']));
+
+        $this->travelTo(Carbon::parse('2026-12-17 05:00:00', 'UTC'));
+        $this->assertSame('Kirim panduan format', $this->kirim($ganti, ['from' => '628000000004'])); // sesudah acara
     }
 
     public function test_hadir_sesudah_salam_tetap_memulai_isian(): void
