@@ -6,11 +6,12 @@ import { BASE, type ApiResponse } from "@/lib/api";
 
 type Peserta = { konfirmasi_at: string | null; hadir_at: string | null };
 type RekapAcara = {
-  acara: { tanggal: string };
+  acara: { tanggal: string; konfirmasi?: boolean };
+  slot?: { key: "koordinator" | "mt_ms"; label: string }[];
   kelompok: { id: number; desa: string; nama: string; koordinator: Peserta[]; mt_ms: Peserta[] }[];
 };
 
-const SLOT = [["koordinator", "GG"], ["mt_ms", "MT/MS"]] as const;
+const SLOT = [{ key: "koordinator", label: "GG" }, { key: "mt_ms", label: "MT/MS" }] as const;
 const STATUS = [
   { nama: "Hadir", simbol: "✓", batang: "bg-emerald-500", pil: "bg-emerald-50 text-emerald-700" },
   { nama: "Konfirmasi", simbol: "●", batang: "bg-blue-500", pil: "bg-blue-50 text-blue-800" },
@@ -47,9 +48,10 @@ export default function KartuAcara() {
   const selisihHari = (Date.parse(HARI_JAKARTA.format(new Date())) - tanggal.getTime()) / 86_400_000;
   if (!Number.isFinite(selisihHari) || selisihHari > 7) return null;
 
-  const fokusHadir = selisihHari >= 0;
+  const slotAktif = data.slot ?? SLOT;
+  const fokusHadir = data.acara.konfirmasi === false || selisihHari >= 0;
   const kelompok = data.kelompok.map((klp) => {
-    const slot = SLOT.map(([key, label]) => {
+    const slot = slotAktif.map(({ key, label }) => {
       const orang = klp[key];
       const hadir = orang.some((p) => p.hadir_at);
       const status = hadir ? STATUS[0] : orang.length ? STATUS[1] : STATUS[2];
@@ -59,7 +61,7 @@ export default function KartuAcara() {
   });
   const slot = kelompok.flatMap((klp) => klp.slot);
   const selesai = slot.filter((s) => s.selesai).length;
-  const lengkap = kelompok.filter((klp) => klp.selesai === SLOT.length).length;
+  const lengkap = kelompok.filter((klp) => klp.selesai === slotAktif.length).length;
   const statusSlot = STATUS.map((status) => ({ ...status, jumlah: slot.filter((s) => s.status === status).length }));
   const perDesa = new Map<string, typeof kelompok>();
   for (const klp of kelompok) {
@@ -68,8 +70,8 @@ export default function KartuAcara() {
     else perDesa.set(klp.desa, [klp]);
   }
   const desa = Array.from(perDesa, ([nama, daftar]) => ({
-    nama, daftar, lengkap: daftar.filter((klp) => klp.selesai === SLOT.length).length,
-    selesai: daftar.reduce((jumlah, klp) => jumlah + klp.selesai, 0), total: daftar.length * SLOT.length,
+    nama, daftar, lengkap: daftar.filter((klp) => klp.selesai === slotAktif.length).length,
+    selesai: daftar.reduce((jumlah, klp) => jumlah + klp.selesai, 0), total: daftar.length * slotAktif.length,
   })).sort((a, b) => a.selesai / a.total - b.selesai / b.total);
 
   return (

@@ -15,6 +15,8 @@ class AcaraController extends Controller
     public function rekap(Request $request): JsonResponse
     {
         $data = RekapAcara::data($request->user());
+        $data['acara']['konfirmasi'] = (bool) (AbsenAcaraWa::acara()['konfirmasi'] ?? true);
+        $data['slot'] = collect(RekapAcara::slot())->map(fn ($label, $key) => compact('key', 'label'))->values();
         $orang = fn (PesertaAcara $peserta) => $peserta->only(['nama', 'peran', 'konfirmasi_at', 'hadir_at']);
 
         $data['kelompok'] = $data['kelompok']->map(function (array $kelompok) use ($orang) {
@@ -36,7 +38,7 @@ class AcaraController extends Controller
         fputcsv($csv, ['desa', 'kelompok', 'slot', 'peran', 'nama', 'nomor', 'konfirmasi (WIB)', 'hadir (WIB)'], escape: '', eol: "\r\n");
 
         foreach ($data['kelompok'] as $kelompok) {
-            foreach (RekapAcara::SLOT as $slot => $label) {
+            foreach (RekapAcara::slot() as $slot => $label) {
                 $pesertaSlot = $kelompok[$slot];
                 foreach ($pesertaSlot->isEmpty() ? [null] : $pesertaSlot as $peserta) {
                     $this->tulisBaris($csv, $kelompok['desa'], $kelompok['nama'], $label, $peserta);

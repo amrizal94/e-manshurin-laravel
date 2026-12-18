@@ -108,6 +108,8 @@ class AcaraApiTest extends TestCase
             ->assertJsonCount(2, 'data.kelompok')->assertJsonCount(1, 'data.ppg');
 
         $this->actingAs($this->akun('super_admin'))->getJson('/api/acara/rekap')->assertOk()
+            ->assertJsonPath('data.acara.konfirmasi', true)
+            ->assertJsonPath('data.slot', [['key' => 'koordinator', 'label' => 'Koordinator GG'], ['key' => 'mt_ms', 'label' => 'MT/MS']])
             ->assertJsonPath('data.acara.tanggal', '2026-12-16')
             ->assertJsonPath('data.kelompok.1.id', $this->kelompokLain->id)
             ->assertJsonPath('data.kelompok.1.koordinator', [])
@@ -121,6 +123,20 @@ class AcaraApiTest extends TestCase
     {
         $this->actingAs($this->akun('absensi'))->getJson('/api/acara/rekap')->assertForbidden();
         $this->getJson('/api/acara/ekspor')->assertForbidden();
+    }
+
+    public function test_acara_mt_hanya_mengekspor_slot_mt(): void
+    {
+        config(['acara.peran' => 'mt', 'acara.konfirmasi' => false]);
+        $this->peserta(['pengirim' => 'uji', 'peran' => 'mt', 'kelompok_id' => $this->kelompok->id]);
+        $this->actingAs($this->akun('super_admin'))->getJson('/api/acara/rekap')->assertOk()
+            ->assertJsonPath('data.acara.konfirmasi', false)
+            ->assertJsonPath('data.slot', [['key' => 'mt_ms', 'label' => 'MT']])
+            ->assertJsonPath('data.kelompok.0.koordinator', []);
+
+        $csv = $this->get('/api/acara/ekspor')->assertOk()->getContent();
+        $baris = array_slice(explode("\r\n", trim($csv)), 2);
+        $this->assertSame(['MT', 'MT'], array_map(fn ($row) => str_getcsv($row, escape: '')[2], $baris));
     }
 
     public function test_csv_memuat_slot_kosong_waktu_wib_dan_mengamankan_sel_nama(): void

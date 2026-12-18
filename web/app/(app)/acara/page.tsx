@@ -20,7 +20,8 @@ interface Kelompok {
 }
 
 interface RekapAcara {
-  acara: { nama: string; tanggal: string };
+  acara: { nama: string; tanggal: string; konfirmasi?: boolean };
+  slot?: { key: "koordinator" | "mt_ms"; label: string }[];
   kelompok: Kelompok[];
   ppg: Peserta[];
 }
@@ -110,15 +111,16 @@ export default function AcaraPage() {
     if (daftar) daftar.push(kelompok);
     else perDesa.set(kelompok.desa, [kelompok]);
   }
-  const slot = data?.kelompok.flatMap((kelompok) => SLOT.map(({ key }) => kelompok[key])) ?? [];
+  const slotAktif = data?.slot ?? SLOT;
+  const slot = data?.kelompok.flatMap((kelompok) => slotAktif.map(({ key }) => kelompok[key])) ?? [];
   const jumlahKonfirmasi = slot.filter((orang) => orang.some((p) => p.konfirmasi_at)).length;
   const jumlahHadir = slot.filter((orang) => orang.some((p) => p.hadir_at)).length;
   const kelompokLengkap = data?.kelompok.filter((kelompok) =>
-    SLOT.every(({ key }) => kelompok[key].some((p) => p.hadir_at))
+    slotAktif.every(({ key }) => kelompok[key].some((p) => p.hadir_at))
   ).length ?? 0;
 
   const ringkasan = [
-    { label: "Slot terkonfirmasi", nilai: `${jumlahKonfirmasi}/${slot.length}` },
+    ...(data?.acara.konfirmasi === false ? [] : [{ label: "Slot terkonfirmasi", nilai: `${jumlahKonfirmasi}/${slot.length}` }]),
     { label: "Slot hadir", nilai: `${jumlahHadir}/${slot.length}` },
     { label: "Kelompok lengkap hadir", nilai: `${kelompokLengkap}/${data?.kelompok.length ?? 0}` },
   ];
@@ -170,7 +172,7 @@ export default function AcaraPage() {
                   <article key={item.id} className={`${PANEL} p-3`}>
                     <h4 className="font-semibold text-gray-900">{item.nama}</h4>
                     <dl className="mt-3 grid grid-cols-2 gap-3">
-                      {SLOT.map(({ key, label }) => (
+                      {slotAktif.map(({ key, label }) => (
                         <div key={key} className="min-w-0">
                           <dt className="mb-1 text-xs font-medium text-gray-500">{label}</dt>
                           <dd><IsiSlot peserta={item[key]} /></dd>
@@ -185,14 +187,14 @@ export default function AcaraPage() {
                   <thead className="bg-gray-50 text-left text-xs text-gray-500">
                     <tr>
                       <th scope="col" className="w-1/4 p-3">Kelompok</th>
-                      {SLOT.map(({ key, label }) => <th key={key} scope="col" className="p-3">{label}</th>)}
+                      {slotAktif.map(({ key, label }) => <th key={key} scope="col" className="p-3">{label}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {kelompok.map((item) => (
                       <tr key={item.id} className="align-top">
                         <th scope="row" className="break-words p-3 text-left font-medium text-gray-900">{item.nama}</th>
-                        {SLOT.map(({ key }) => <td key={key} className="p-3"><IsiSlot peserta={item[key]} /></td>)}
+                        {slotAktif.map(({ key }) => <td key={key} className="p-3"><IsiSlot peserta={item[key]} /></td>)}
                       </tr>
                     ))}
                   </tbody>

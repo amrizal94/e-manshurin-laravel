@@ -26,7 +26,7 @@ class RekapAcaraPdf
         $data = RekapAcara::data();
         $kelompok = $data['kelompok'];
         $acara = AbsenAcaraWa::acara();
-        $kolom = ($acara['peran'] ?? null) === 'mt' ? ['mt_ms' => 'MT'] : RekapAcara::SLOT;
+        $kolom = RekapAcara::slot();
         $slot = array_keys($kolom);
         // Daftar hadir baru dibuka pukul hadir_mulai; sebelumnya "lengkap" = semua slot terkonfirmasi.
         $hariAcara = $dibuat->toDateString() > $data['acara']['tanggal']

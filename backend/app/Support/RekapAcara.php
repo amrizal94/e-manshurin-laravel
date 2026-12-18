@@ -13,6 +13,11 @@ class RekapAcara
 {
     public const SLOT = ['koordinator' => 'Koordinator GG', 'mt_ms' => 'MT/MS'];
 
+    public static function slot(): array
+    {
+        return (AbsenAcaraWa::acara()['peran'] ?? null) === 'mt' ? ['mt_ms' => 'MT'] : self::SLOT;
+    }
+
     public static function data(?User $user = null): array
     {
         $daerah = Daerah::where('nama', AbsenAcaraWa::acara()['daerah'])->value('id');
