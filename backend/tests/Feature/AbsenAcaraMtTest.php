@@ -47,9 +47,10 @@ class AbsenAcaraMtTest extends TestCase
         Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Uji']);
 
         $bot = new AbsenAcaraWa;
-        foreach (['HADIR', 'Budi Santoso', '2', '1', '1'] as $pesan) {
-            $bot->balas(self::NOMOR, $pesan);
-        }
+        $this->assertStringContainsString("Khusus *MT*.\n\nDaftar hadir — silakan tulis *nama lengkap*", $bot->balas(self::NOMOR, 'HADIR'));
+        $this->assertSame("Silakan pilih *Desa* (balas *angka saja*):\n1. Desa Uji", $bot->balas(self::NOMOR, 'Budi Santoso'));
+        $bot->balas(self::NOMOR, '1');
+        $bot->balas(self::NOMOR, '1');
         $this->assertSame(0, PesertaAcara::count());
         $bot->lokasi(self::NOMOR, -7.8449, 112.0647);
         $peserta = PesertaAcara::sole();
@@ -61,22 +62,12 @@ class AbsenAcaraMtTest extends TestCase
         $this->assertSame(['mt_ms' => 'MT'], $data['slot']);
         $this->assertSame(['Hadir' => '1 orang', 'Kelompok lengkap' => '1/1'], $data['ringkasan']);
 
+        // ubah: juga tanpa pilih peran, tetap MT.
         $bot->balas(self::NOMOR, 'ubah');
-        $bot->balas(self::NOMOR, 'Nama Baru');
-        $this->assertStringContainsString('khusus *MT*', $bot->balas(self::NOMOR, '3'));
-        $this->assertSame('Budi Santoso', $peserta->refresh()->nama);
-    }
-
-    public function test_selain_mt_ditolak_dan_sesi_dihapus(): void
-    {
-        $bot = new AbsenAcaraWa;
-        foreach (['1', '3', '4'] as $pilihan) {
-            $this->assertStringContainsString('nama lengkap', $bot->balas(self::NOMOR, 'HADIR'));
-            $this->assertStringContainsString('4. Pengurus PPG', $bot->balas(self::NOMOR, 'Budi Santoso'));
-            $this->assertStringEndsWith("khusus *MT* 🙏\nSalah pilih? Kirim *HADIR* lagi.", $bot->balas(self::NOMOR, $pilihan));
-            $this->assertNull($bot->balas(self::NOMOR, '2'));
-            $this->assertSame(0, PesertaAcara::count());
-        }
+        $this->assertStringStartsWith('Silakan pilih *Desa*', $bot->balas(self::NOMOR, 'Ahmad Baru'));
+        $bot->balas(self::NOMOR, '1');
+        $this->assertStringContainsString('*Ahmad Baru* · MT · Kelompok Uji', $bot->balas(self::NOMOR, '1'));
+        $this->assertSame('mt', $peserta->refresh()->peran);
     }
 
     public function test_cek_lokasi_jalan_sebelum_daftar_hadir_dibuka(): void

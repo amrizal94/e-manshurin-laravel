@@ -157,12 +157,6 @@ class AbsenAcaraWa
             $balasan = $this->isiPilihan($sesi, $pesan, $pengirim, $sesi['fase'] ?? $fase, $sekarang);
         }
 
-        if ($sesi === []) {
-            Cache::forget($kunci);
-
-            return $balasan;
-        }
-
         // 3 jam: balasan yang telat (mis. "3" dua jam kemudian) tetap melanjutkan isian, tidak diam.
         Cache::put($kunci, $sesi, 3 * 60 * 60);
 
@@ -254,9 +248,10 @@ class AbsenAcaraWa
         // Pertanyaan harus di baris terakhir: catatan jam di atasnya (16 Des, peserta berhenti mengira disuruh menunggu).
         $catatan = $this->sebelumHadir($fase) ? "Daftar hadir baru dibuka pukul {$this->jamHadir()}.\n\n" : '';
         $aksi .= $catatan === '' ? '' : ' dulu';
+        $khusus = ($peran = self::acara()['peran'] ?? null) ? 'Khusus *'.PesertaAcara::PERAN[$peran]."*.\n\n" : '';
 
         return 'Assalamualaikum 🙏'."\n*".self::acara()['nama']."* ({$this->tanggalAcara()})\n\n"
-            ."{$catatan}{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:";
+            ."{$khusus}{$catatan}{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:";
     }
 
     private function isiNama(array &$sesi, string $nama): string
@@ -273,6 +268,12 @@ class AbsenAcaraWa
         }
 
         $sesi['nama'] = $nama;
+        // Acara satu peran (Pengajian MT 19 Des, permintaan panitia): langkah pilih peran dilewati.
+        if ($peran = self::acara()['peran'] ?? null) {
+            $sesi['peran'] = $peran;
+
+            return $this->tanyaDesa($sesi);
+        }
         $sesi['langkah'] = 'peran';
         $sesi['pilihan'] = array_keys(PesertaAcara::PERAN);
 
@@ -289,11 +290,6 @@ class AbsenAcaraWa
         }
 
         if ($sesi['langkah'] === 'peran') {
-            if ((self::acara()['peran'] ?? null) === 'mt' && $pilihan !== 'mt') {
-                $sesi = [];
-
-                return "Mohon maaf, daftar hadir acara ini khusus *MT* 🙏\nSalah pilih? Kirim *HADIR* lagi.";
-            }
             $sesi['peran'] = $pilihan;
 
             return $pilihan === 'ppg'
