@@ -367,6 +367,11 @@ class AbsenAcaraWa
     {
         $identitas = $this->identitas($peserta);
 
+        // Penutup acara (permintaan panitia 18 Des): kalimat terakhir sesudah absen selesai, menggantikan baris Arab di tengah.
+        if ($fase === 'hadir' && ($penutup = self::acara()['penutup'] ?? null)) {
+            return "✅ *Kehadiran tercatat*\n{$identitas}\n\nData salah? Balas *ubah*.\n\n{$penutup}";
+        }
+
         return $fase === 'hadir'
             ? "✅ *Kehadiran tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\nData salah? Balas *ubah*."
             : "✅ *Konfirmasi tercatat*\n{$identitas}\n\nالحمدلله جزا كم الله خيرا 🙏\n{$this->tanggalAcara()} pukul {$this->jamHadir()} di lokasi, pindai QR atau kirim *HADIR* lagi untuk daftar hadir.\nData salah? Balas *ubah*.";

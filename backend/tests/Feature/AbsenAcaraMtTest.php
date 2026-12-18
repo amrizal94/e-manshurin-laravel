@@ -52,7 +52,8 @@ class AbsenAcaraMtTest extends TestCase
         $bot->balas(self::NOMOR, '1');
         $bot->balas(self::NOMOR, '1');
         $this->assertSame(0, PesertaAcara::count());
-        $bot->lokasi(self::NOMOR, -7.8449, 112.0647);
+        $this->assertSame("✅ *Kehadiran tercatat*\n*Budi Santoso* · MT · Kelompok Uji\n\nData salah? Balas *ubah*.\n\n"
+            ."الحمد لله جزا كم الله خيرا\nMudah2 an Alloh paring Sehat, aman, slamet, lancar dan Barokah...", $bot->lokasi(self::NOMOR, -7.8449, 112.0647));
         $peserta = PesertaAcara::sole();
         $this->assertSame('mt', $peserta->peran);
         $this->assertNotNull($peserta->hadir_at);

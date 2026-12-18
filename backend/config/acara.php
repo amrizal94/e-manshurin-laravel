@@ -11,4 +11,5 @@ return [
     'radius_m' => 200,
     'konfirmasi' => false,
     'peran' => 'mt',
+    'penutup' => "الحمد لله جزا كم الله خيرا\nMudah2 an Alloh paring Sehat, aman, slamet, lancar dan Barokah...",
 ];
