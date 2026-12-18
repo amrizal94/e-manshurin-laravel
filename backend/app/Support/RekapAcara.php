@@ -15,10 +15,10 @@ class RekapAcara
 
     public static function data(?User $user = null): array
     {
-        $daerah = Daerah::where('nama', AbsenAcaraWa::ACARA['daerah'])->value('id');
+        $daerah = Daerah::where('nama', AbsenAcaraWa::acara()['daerah'])->value('id');
         $kelompoks = ($user ? Kelompok::visibleTo($user) : Kelompok::query())->whereRelation('desa', 'daerah_id', $daerah)->with('desa:id,nama')->orderBy('nama')->orderBy('id')
             ->get(['id', 'desa_id', 'nama'])->sortBy('desa.nama', SORT_NATURAL | SORT_FLAG_CASE)->values();
-        $peserta = PesertaAcara::where('acara', AbsenAcaraWa::ACARA['kode'])->orderBy('nama')->orderBy('id');
+        $peserta = PesertaAcara::where('acara', AbsenAcaraWa::acara()['kode'])->orderBy('nama')->orderBy('id');
         if (! $user) {
             $peserta->select(['nama', 'peran', 'kelompok_id', 'konfirmasi_at', 'hadir_at', 'hadir_lat', 'hadir_lng']);
         }
@@ -26,7 +26,7 @@ class RekapAcara
         $perKelompok = (clone $peserta)->whereIn('kelompok_id', $kelompoks->pluck('id'))->get()->groupBy('kelompok_id');
 
         $data = [
-            'acara' => Arr::only(AbsenAcaraWa::ACARA, ['nama', 'tanggal']),
+            'acara' => Arr::only(AbsenAcaraWa::acara(), ['nama', 'tanggal']),
             'kelompok' => $kelompoks->map(function (Kelompok $kelompok) use ($perKelompok, $user) {
                 $orang = $perKelompok->get($kelompok->id, collect());
 

@@ -17,12 +17,25 @@ class AcaraApiTest extends TestCase
     use RefreshDatabase;
 
     private Daerah $daerah;
+
     private Kelompok $kelompok;
+
     private Kelompok $kelompokLain;
 
     protected function setUp(): void
     {
         parent::setUp();
+
+        config(['acara' => [
+            'kode' => 'sosialisasi-munaqosah-2026-12',
+            'daerah' => 'Kediri Selatan 1',
+            'nama' => 'Sosialisasi Munaqosah & Raport',
+            'konfirmasi_mulai' => '2026-12-13',
+            'tanggal' => '2026-12-16',
+            'hadir_mulai' => '19:30',
+            'lokasi' => [-7.8452807, 112.0649259],
+            'radius_m' => 200,
+        ]]);
 
         config(['app.zona_lokal' => 'Asia/Jakarta']);
         $this->daerah = Daerah::create(['nama' => 'Kediri Selatan 1']);
@@ -40,7 +53,7 @@ class AcaraApiTest extends TestCase
     private function peserta(array $atribut): PesertaAcara
     {
         return PesertaAcara::create($atribut + [
-            'acara' => AbsenAcaraWa::ACARA['kode'],
+            'acara' => AbsenAcaraWa::acara()['kode'],
             'nama' => 'Peserta Uji',
             'peran' => 'ppg',
             'kelompok_id' => null,
@@ -52,11 +65,11 @@ class AcaraApiTest extends TestCase
     public function test_daerah_lain_tidak_ikut_rekap_dan_adminnya_tak_melihat_ppg(): void
     {
         $lain = Daerah::create(['nama' => 'Daerah Lain']);
-        $desa = \App\Models\Desa::create(['daerah_id' => $lain->id, 'nama' => 'Desa Lain']);
-        \App\Models\Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Lain']);
+        $desa = Desa::create(['daerah_id' => $lain->id, 'nama' => 'Desa Lain']);
+        Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Lain']);
         $this->peserta(['pengirim' => '628000000009', 'nama' => 'Pengurus Uji']);
-        \Spatie\Permission\Models\Role::findOrCreate('admin', 'web');
-        $admin = \App\Models\User::factory()->create(['daerah_id' => $lain->id]);
+        Role::findOrCreate('admin', 'web');
+        $admin = User::factory()->create(['daerah_id' => $lain->id]);
         $admin->assignRole('admin');
 
         $data = $this->actingAs($admin, 'sanctum')->getJson('/api/acara/rekap')->assertOk()->json('data');

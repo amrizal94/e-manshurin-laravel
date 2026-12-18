@@ -46,7 +46,7 @@
         <table class="data">
             <thead>
                 <tr class="bagian">
-                    <th colspan="3">Desa {{ $bagian['nama'] }} · {{ $bagian['lengkap'] }}/{{ $bagian['kelompok']->count() }} kelompok lengkap</th>
+                    <th colspan="{{ 1 + count($slot) }}">Desa {{ $bagian['nama'] }} · {{ $bagian['lengkap'] }}/{{ $bagian['kelompok']->count() }} kelompok lengkap</th>
                 </tr>
                 <tr class="kolom">
                     <th class="kelompok">Kelompok</th>
@@ -75,7 +75,7 @@
                         @endforeach
                     </tr>
                 @empty
-                    <tr><td colspan="3">Belum ada kelompok</td></tr>
+                    <tr><td colspan="{{ 1 + count($slot) }}">Belum ada kelompok</td></tr>
                 @endforelse
             </tbody>
         </table>

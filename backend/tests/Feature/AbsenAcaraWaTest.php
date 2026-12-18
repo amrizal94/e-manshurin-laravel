@@ -11,6 +11,7 @@ use App\Models\Setting;
 use App\Support\AbsenAcaraWa;
 use App\Support\RekapAcaraPdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -21,23 +22,40 @@ class AbsenAcaraWaTest extends TestCase
     use RefreshDatabase;
 
     private const SECRET = 'secret-acara-test';
+
     private const NOMOR = '628000000001';
+
     private const PEMBUKA = "Assalamualaikum 🙏\n*Sosialisasi Munaqosah & Raport* (Rabu, 16 Des)\n\n";
+
     private const PERAN = "Silakan pilih peran Bapak/Ibu (balas *angka 1–4*):\n"
         ."1. Koordinator guru generus\n2. MT\n3. MS (bila kelompok belum ada MT)\n4. Pengurus PPG";
+
     private const PANDUAN = "Halo 👋 Untuk izin tidak hadir pengajian, kirim pesan dengan format:\n\n"
         ."izin (nama lengkap) (alasan)\n\nContoh:\nizin Budi Santoso ada acara keluarga\n\n"
-        ."Nama harus sama persis dengan yang terdaftar ya. Terima kasih 🙏";
+        .'Nama harus sama persis dengan yang terdaftar ya. Terima kasih 🙏';
 
     private const LOKASI_DEKAT = ['type' => 'location', 'message' => '', 'lat' => -7.8449, 'lng' => 112.0647]; // ±50 m
+
     private const LOKASI_JAUH = ['type' => 'location', 'message' => '', 'lat' => -7.8167, 'lng' => 112.0117]; // ±6 km
 
     private Kelompok $kelompok;
+
     private int $idPesan = 0;
 
     protected function setUp(): void
     {
         parent::setUp();
+
+        config(['acara' => [
+            'kode' => 'sosialisasi-munaqosah-2026-12',
+            'daerah' => 'Kediri Selatan 1',
+            'nama' => 'Sosialisasi Munaqosah & Raport',
+            'konfirmasi_mulai' => '2026-12-13',
+            'tanggal' => '2026-12-16',
+            'hadir_mulai' => '19:30',
+            'lokasi' => [-7.8452807, 112.0649259],
+            'radius_m' => 200,
+        ]]);
 
         $this->travelTo(Carbon::parse('2026-12-14 01:12:00', 'UTC'));
         config([
@@ -139,7 +157,7 @@ class AbsenAcaraWaTest extends TestCase
         $this->kirim('4');
 
         $this->travelTo(Carbon::parse('2026-12-16 12:29:00', 'UTC'));
-        $this->assertStringEndsWith("Daftar hadir dibuka pukul 19.30 WIB, kirim *HADIR* lagi saat itu.", $this->kirim('HADIR'));
+        $this->assertStringEndsWith('Daftar hadir dibuka pukul 19.30 WIB, kirim *HADIR* lagi saat itu.', $this->kirim('HADIR'));
         $this->assertNull(PesertaAcara::sole()->hadir_at);
         // Nomor baru: catatan jam di atas, pertanyaan nama tetap baris terakhir.
         $this->assertSame(self::PEMBUKA."Daftar hadir baru dibuka pukul 19.30 WIB.\n\nKonfirmasi kehadiran dulu — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:",
@@ -210,8 +228,8 @@ class AbsenAcaraWaTest extends TestCase
         $this->travelTo(Carbon::parse('2026-12-16 05:00:00', 'UTC'));
         $this->assertSame(AbsenAcaraWa::PESAN_BEBAS, $this->kirim($ganti));
         $this->assertSame('Kirim panduan format', $this->kirim('Ngapunten di ralat jadi koordinator guru')); // sekali saja
-        $this->assertSame('Kirim panduan format', $this->kirim("Alhamdulillah sudah nggih pak, matur nuwun 🙏", ['from' => '628000000005']));
-        $this->assertSame('Kirim panduan format', $this->kirim("Waalaikumsalam warahmatullahi wabarakatuh", ['from' => '628000000005']));
+        $this->assertSame('Kirim panduan format', $this->kirim('Alhamdulillah sudah nggih pak, matur nuwun 🙏', ['from' => '628000000005']));
+        $this->assertSame('Kirim panduan format', $this->kirim('Waalaikumsalam warahmatullahi wabarakatuh', ['from' => '628000000005']));
         $this->assertStringContainsString('silakan tulis *nama lengkap*', $this->kirim('HADIR', ['from' => '628000000005']));
 
         $this->travelTo(Carbon::parse('2026-12-17 05:00:00', 'UTC'));
@@ -415,7 +433,7 @@ class AbsenAcaraWaTest extends TestCase
 
     public function test_rekap_bisa_diulang_setelah_gateway_gagal(): void
     {
-        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::swap(new Factory);
         Http::fake(['https://wa.example.test/api/send' => Http::sequence()
             ->push(['success' => false], 500)
             ->push(['success' => true])
@@ -434,7 +452,7 @@ class AbsenAcaraWaTest extends TestCase
         $nama = '<script>Nama & Uji</script>';
         foreach (['koordinator', 'mt', 'ms', 'ppg'] as $i => $peran) {
             PesertaAcara::create([
-                'acara' => AbsenAcaraWa::ACARA['kode'],
+                'acara' => AbsenAcaraWa::acara()['kode'],
                 'nama' => $nama,
                 'peran' => $peran,
                 'pengirim' => self::NOMOR.$i,

@@ -53,7 +53,7 @@ class AcaraController extends Controller
 
         return response($isi, 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="absensi-'.AbsenAcaraWa::ACARA['kode'].'.csv"',
+            'Content-Disposition' => 'attachment; filename="absensi-'.AbsenAcaraWa::acara()['kode'].'.csv"',
         ]);
     }
 
