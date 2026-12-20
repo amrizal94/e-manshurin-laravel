@@ -26,7 +26,8 @@ class RekapMunaqosah
 
     public static function kelompok(Builder $cakupan): Collection
     {
-        return $cakupan->with('desa:id,nama')->get(['id', 'desa_id', 'nama'])
+        return $cakupan->whereHas('desa', fn ($q) => $q->whereNotIn('nama', ['PUTRA', 'PUTRI']))
+            ->with('desa:id,nama')->get(['id', 'desa_id', 'nama'])
             ->map(fn ($k) => [
                 'id' => $k->id, 'nama' => $k->nama, 'desa_id' => $k->desa_id, 'desa' => $k->desa->nama,
             ])->sortBy([['desa'], ['nama'], ['id']])->values();

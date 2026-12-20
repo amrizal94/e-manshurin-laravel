@@ -115,6 +115,22 @@ class RekapMunaqosahTest extends TestCase
             ->assertJsonCount(1, 'data.baris')->assertJsonPath('data.ringkasan.peserta', 99);
     }
 
+    public function test_kelompok_desa_putra_dan_putri_dikecualikan(): void
+    {
+        foreach (['PUTRA', 'PUTRI'] as $nama) {
+            $desa = Desa::create(['daerah_id' => $this->desa->daerah_id, 'nama' => $nama]);
+            $kelompok = Kelompok::create(['desa_id' => $desa->id, 'nama' => "K $nama"]);
+            $this->lapor($kelompok, 'paud_tk', 100);
+        }
+        $user = User::factory()->create(['daerah_id' => $this->desa->daerah_id]);
+        $user->assignRole('absensi');
+        $this->actingAs($user)->getJson(self::URL)->assertOk()
+            ->assertJsonCount(5, 'data.baris')->assertJsonCount(5, 'data.pilihan_kelompok')
+            ->assertJsonMissing(['desa' => 'PUTRA'])->assertJsonMissing(['desa' => 'PUTRI'])
+            ->assertJsonPath('data.ringkasan.kelompok', 5)
+            ->assertJsonPath('data.ringkasan.peserta', 164);
+    }
+
     private function excel(string $filter = ''): array
     {
         $isi = $this->get(self::URL.'/ekspor'.$filter)->assertOk()
