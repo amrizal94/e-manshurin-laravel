@@ -10,6 +10,7 @@ use App\Models\Kegiatan;
 use App\Models\Kelompok;
 use App\Models\User;
 use App\Support\FotoWajahJanggal;
+use App\Support\RekapMunaqosah;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -94,8 +95,21 @@ class DashboardController extends Controller
                     ])
                     ->count(),
                 'laporan_bulanan' => $this->laporanBulanLalu($user),
+                'munaqosah' => $this->munaqosah($user),
             ],
         ]);
+    }
+
+    private function munaqosah(User $user): array
+    {
+        $periode = RekapMunaqosah::berjalan();
+        $kelompok = RekapMunaqosah::kelompok(Kelompok::visibleTo($user));
+        $r = RekapMunaqosah::hitung($kelompok, $periode)['ringkasan'];
+
+        return $periode + [
+            'kelompok' => $r['kelompok'], 'lengkap' => $r['lengkap'],
+            'belum_lengkap' => $r['kelompok'] - $r['lengkap'],
+        ];
     }
 
     private function laporanBulanLalu(User $user): array

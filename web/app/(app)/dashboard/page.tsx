@@ -20,6 +20,13 @@ interface DashboardData {
   jumlah_kelompok: number | null;
   per_kategori_usia: Record<string, { L?: number; P?: number }>;
   kegiatan_bulan_ini: number;
+  munaqosah: {
+    tahun_pelajaran: string;
+    semester: number;
+    lengkap: number;
+    kelompok: number;
+    belum_lengkap: number;
+  };
   laporan_bulanan: {
     bulan: string;
     sudah: number;
@@ -115,6 +122,26 @@ function KartuLaporanBulanan({ laporan }: { laporan: DashboardData["laporan_bula
   );
 }
 
+function KartuMunaqosah({ laporan }: { laporan: DashboardData["munaqosah"] }) {
+  const periode = new URLSearchParams({
+    tahun_pelajaran: laporan.tahun_pelajaran, semester: String(laporan.semester),
+  });
+
+  return (
+    <Link href={`/kurikulum/munaqosah?${periode}`}
+      className="block rounded-xl border border-gray-200 bg-white p-4 hover:border-emerald-400">
+      <h3 className="text-xs font-semibold uppercase tracking-widest text-gray-900">
+        Munaqosah TP {laporan.tahun_pelajaran} · Semester {laporan.semester}
+      </h3>
+      <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-gray-600">
+        <p><span className="angka-hud text-2xl text-gray-900">{laporan.lengkap}/{laporan.kelompok}</span> kelompok lengkap</p>
+        <p>{laporan.belum_lengkap} belum lengkap</p>
+        <span className="ml-auto font-semibold text-emerald-700">Lihat rekap ›</span>
+      </div>
+    </Link>
+  );
+}
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
@@ -172,6 +199,7 @@ export default function DashboardPage() {
 
       <KartuAcara />
       <KartuLaporanBulanan laporan={data.laporan_bulanan} />
+      <KartuMunaqosah laporan={data.munaqosah} />
 
       {/* Angka wilayah jarang berubah dan tidak dipakai mengambil keputusan harian —
           tidak perlu sebesar angka orang. */}

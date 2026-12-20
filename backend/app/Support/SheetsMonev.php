@@ -115,6 +115,58 @@ class SheetsMonev
             ->throw();
     }
 
+    /** Satu batch atomik, termasuk pembuatan atau perluasan tab bila perlu. */
+    public function tulisMunaqosah(iterable $baris): void
+    {
+        $judul = 'Rekap Munaqosah';
+        $url = self::API.$this->sheetId();
+        $token = $this->token();
+        $sheets = Http::withToken($token)->get($url, ['fields' => 'sheets.properties'])
+            ->throw()->json('sheets') ?? throw new RuntimeException('Metadata tab Monev tidak terbaca');
+        $tab = collect($sheets)->pluck('properties');
+        $tujuan = $tab->firstWhere('title', '===', $judul);
+
+        $rows = [];
+        foreach ($baris as $nilai) {
+            $rows[] = ['values' => array_map(fn ($v) => match (true) {
+                $v === null => (object) [],
+                is_int($v) => ['userEnteredValue' => ['numberValue' => $v]],
+                default => ['userEnteredValue' => ['stringValue' => $v]],
+            }, $nilai)];
+        }
+        $grid = [
+            'rowCount' => max(count($rows), $tujuan['gridProperties']['rowCount'] ?? 0),
+            'columnCount' => max(13, $tujuan['gridProperties']['columnCount'] ?? 0),
+        ];
+        $requests = [];
+        if ($tujuan === null) {
+            // Tetapkan ID sendiri agar updateCells bisa merujuk tab baru dalam batch yang sama.
+            $id = $tab->max('sheetId') + 1;
+            $requests[] = ['addSheet' => ['properties' => [
+                'sheetId' => $id, 'title' => $judul, 'gridProperties' => $grid,
+            ]]];
+        } else {
+            $id = $tujuan['sheetId'];
+            if ($grid['rowCount'] > $tujuan['gridProperties']['rowCount']
+                || $grid['columnCount'] > $tujuan['gridProperties']['columnCount']) {
+                $requests[] = ['updateSheetProperties' => [
+                    'properties' => ['sheetId' => $id, 'gridProperties' => $grid],
+                    'fields' => 'gridProperties.rowCount,gridProperties.columnCount',
+                ]];
+            }
+        }
+
+        // Dengan range penuh, updateCells mengosongkan nilai lama di bawah baris terakhir.
+        $requests[] = ['updateCells' => [
+            'range' => [
+                'sheetId' => $id, 'startRowIndex' => 0, 'endRowIndex' => $grid['rowCount'],
+                'startColumnIndex' => 0, 'endColumnIndex' => 13,
+            ],
+            'fields' => 'userEnteredValue', 'rows' => $rows,
+        ]];
+        Http::withToken($token)->post($url.':batchUpdate', compact('requests'))->throw();
+    }
+
     /** Nama tab wajib dikutip tunggal ("Kel. Sadon" berspasi); kutip di dalam nama digandakan. */
     private function rentang(string $tab, string $sel): string
     {

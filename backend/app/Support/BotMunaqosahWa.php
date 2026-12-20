@@ -115,7 +115,7 @@ class BotMunaqosahWa
         $teks = match ($no) {
             1 => 'Laporan hasil munaqosah *Semester* berapa? (1 atau 2)',
             2 => 'Pilih *jenjang* ('.collect(array_values(LaporanMunaqosah::JENJANG))->map(fn ($j, $i) => ($i + 1).' '.$j)->implode(', ').')',
-            3 => "Jumlah peserta munaqosah *{$jenjang}*?",
+            3 => "Jumlah peserta munaqosah *{$jenjang}*?\nJika tidak ada peserta, isi 0 untuk keempat angka.",
             4 => 'Jumlah santri *lulus*?',
             5 => 'Jumlah santri *mengulang*?',
             6 => 'Jumlah santri *tidak hadir*?',

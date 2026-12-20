@@ -56,7 +56,7 @@ class Gladi extends Command
 
         $awal = json_decode($gladi, true, flags: JSON_THROW_ON_ERROR);
         $coba = $this->option('coba');
-        [$bulanan, $munaqosah, $koordinator, $kode, $diubah] = DB::transaction(function () use ($awal, $coba) {
+        [$bulanan, $munaqosah, $koordinator, $kode, $diubah, $munaqosahDiubah] = DB::transaction(function () use ($awal, $coba) {
             $hapus = fn ($query) => $coba ? $query->count() : $query->delete();
             $bulanan = $hapus(DB::table('laporan_bulanans')->where('id', '>', $awal['laporan_bulanan_id']));
             $munaqosah = $hapus(DB::table('laporan_munaqosahs')->where('id', '>', $awal['laporan_munaqosah_id']));
@@ -72,17 +72,22 @@ class Gladi extends Command
             $mulai = Carbon::parse($awal['mulai'])->setTimezone(config('app.timezone'));
             $diubah = DB::table('laporan_bulanans')->where('id', '<=', $awal['laporan_bulanan_id'])
                 ->where('updated_at', '>=', $mulai)->orderBy('id')->pluck('id');
+            $munaqosahDiubah = DB::table('laporan_munaqosahs')->where('id', '<=', $awal['laporan_munaqosah_id'])
+                ->where('updated_at', '>=', $mulai)->orderBy('id')->pluck('id');
             if (! $coba) {
                 DB::table('laporan_bulanans')->whereIn('id', $diubah)->update(['sheet_kirim_at' => DB::raw('updated_at')]);
                 Setting::where('key', 'gladi')->delete();
             }
 
-            return [$bulanan, $munaqosah, $koordinator, $kode, $diubah];
+            return [$bulanan, $munaqosah, $koordinator, $kode, $diubah, $munaqosahDiubah];
         });
 
         $awalan = $coba ? '[coba] ' : '';
         if ($diubah->isNotEmpty()) {
             $this->warn("{$awalan}Peringatan: laporan id {$diubah->implode(',')} diubah selama gladi; minta kelompoknya lapor ulang.");
+        }
+        if ($munaqosahDiubah->isNotEmpty()) {
+            $this->warn("{$awalan}Peringatan: laporan munaqosah id {$munaqosahDiubah->implode(',')} diubah selama gladi; minta kelompoknya lapor ulang.");
         }
         $this->info("{$awalan}Dihapus: {$bulanan} laporan bulanan, {$munaqosah} laporan munaqosah, {$koordinator} koordinator; kode dikosongkan {$kode} kelompok. Monev jalan lagi menit berikutnya.");
 

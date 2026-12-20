@@ -152,6 +152,22 @@ class GladiTest extends TestCase
         $this->assertSame($gladi, Setting::get('gladi'));
     }
 
+    public function test_munaqosah_lama_diperingatkan_dan_yang_baru_dihapus_saat_selesai(): void
+    {
+        [, $lama] = $this->dataKelompok($this->lain);
+        $this->travel(1)->minutes();
+        $this->artisan('gladi mulai')->assertExitCode(0);
+        $lama->update(['catatan' => 'Diubah saat mulai']);
+        [, $baru] = $this->dataKelompok($this->sadon);
+        $pesan = "Peringatan: laporan munaqosah id {$lama->id} diubah selama gladi; minta kelompoknya lapor ulang.";
+
+        $this->artisan('gladi selesai --coba')->expectsOutput("[coba] {$pesan}")->assertExitCode(0);
+        $this->assertModelExists($baru);
+        $this->artisan('gladi selesai')->expectsOutput($pesan)->assertExitCode(0);
+        $this->assertModelMissing($baru);
+        $this->assertSame('Diubah saat mulai', $lama->fresh()->catatan);
+    }
+
     public function test_mulai_dua_kali_ditolak_dengan_jam_mulai_dalam_wib(): void
     {
         $this->artisan('gladi mulai')->assertExitCode(0);

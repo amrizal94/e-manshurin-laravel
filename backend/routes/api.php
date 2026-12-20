@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\LaporanBulananController;
 use App\Http\Controllers\Api\PenilaianController;
 use App\Http\Controllers\Api\RekapController;
 use App\Http\Controllers\Api\RekapKurikulumController;
+use App\Http\Controllers\Api\RekapMunaqosahController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WaController;
@@ -99,6 +100,11 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/daftar', 'daftar'); // sebelum '/'
             Route::get('/', 'show');
             Route::put('/', 'update');
+        });
+
+        Route::prefix('kurikulum/munaqosah')->controller(RekapMunaqosahController::class)->group(function () {
+            Route::get('/', 'index');
+            Route::get('/ekspor', 'ekspor');
         });
 
         // Kurikulum: rekap per kelompok/desa, hanya membaca; cakupan lewat visibleTo.
