@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -15,24 +15,197 @@ interface StoredUser {
   daerah_id?: number | null;
 }
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/struktur", label: "Struktur", roles: ["super_admin", "admin"] },
-  { href: "/jamaah", label: "Jamaah", roles: ["super_admin", "admin"] },
-  { href: "/kegiatan", label: "Kegiatan" },
-  { href: "/jadwal-rutin", label: "Jadwal Rutin", roles: ["super_admin", "admin"] },
-  { href: "/jadwal-sholat", label: "Jadwal Sholat", roles: ["super_admin", "admin"] },
-  { href: "/absen-wajah", label: "Absen Wajah" },
-  { href: "/kurikulum/penilaian", label: "Kurikulum" },
-  { href: "/kurikulum/laporan", label: "Laporan Bulanan" },
-  { href: "/kurikulum/munaqosah", label: "Munaqosah" },
-  { href: "/kurikulum/rekap", label: "Rekap Kurikulum" },
-  { href: "/rekap", label: "Rekapitulasi" },
-  { href: "/acara", label: "Absensi Acara", roles: ["super_admin", "admin"] },
-  { href: "/pengguna", label: "Pengguna", roles: ["super_admin", "admin"] },
-  { href: "/pengaturan", label: "Pengaturan", roles: ["super_admin", "admin"] },
-  { href: "/activity-log", label: "Log Aktivitas", roles: ["super_admin"] },
+interface GrupNav {
+  id: string;
+  label: string;
+  ikon: React.ReactNode;
+  items: { href: string; label: string; roles?: string[] }[];
+}
+
+const PERAN_ADMIN = ["super_admin", "admin"];
+const GRUP_NAV: GrupNav[] = [
+  {
+    id: "kegiatan",
+    label: "Kegiatan & Absensi",
+    ikon: (
+      <>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M7 3v4m10-4v4M3 10h18M8 15l3 3 5-5" />
+      </>
+    ),
+    items: [
+      { href: "/kegiatan", label: "Kegiatan" },
+      { href: "/absen-wajah", label: "Absen Wajah" },
+      { href: "/acara", label: "Absensi Acara", roles: PERAN_ADMIN },
+      { href: "/rekap", label: "Rekap Kehadiran" },
+    ],
+  },
+  {
+    id: "kurikulum",
+    label: "Kurikulum",
+    ikon: <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />,
+    items: [
+      { href: "/kurikulum/penilaian", label: "Penilaian" },
+      { href: "/kurikulum/munaqosah", label: "Munaqosah" },
+      { href: "/kurikulum/laporan", label: "Laporan Bulanan" },
+      { href: "/kurikulum/rekap", label: "Rekap Kurikulum" },
+    ],
+  },
+  {
+    id: "jadwal",
+    label: "Jadwal",
+    ikon: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 6v6l4 2" />
+      </>
+    ),
+    items: [
+      { href: "/jadwal-rutin", label: "Jadwal Rutin", roles: PERAN_ADMIN },
+      { href: "/jadwal-sholat", label: "Jadwal Sholat", roles: PERAN_ADMIN },
+    ],
+  },
+  {
+    id: "jamaah",
+    label: "Jamaah",
+    ikon: (
+      <>
+        <circle cx="9" cy="8" r="4" />
+        <path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8M18 14a5 5 0 0 1 4 5v2" />
+      </>
+    ),
+    items: [
+      { href: "/struktur", label: "Struktur", roles: PERAN_ADMIN },
+      { href: "/jamaah", label: "Data Jamaah", roles: PERAN_ADMIN },
+    ],
+  },
+  {
+    id: "admin",
+    label: "Admin",
+    ikon: <path d="M12 2q4 3 8 3v7q0 6-8 10-8-4-8-10V5q4 0 8-3zM9 12l2 2 4-5" />,
+    items: [
+      { href: "/pengguna", label: "Pengguna", roles: PERAN_ADMIN },
+      { href: "/pengaturan", label: "Pengaturan", roles: PERAN_ADMIN },
+      { href: "/activity-log", label: "Log Aktivitas", roles: ["super_admin"] },
+    ],
+  },
 ];
+
+function IkonNav({ children, className }: { children: React.ReactNode; className: string }) {
+  return (
+    <svg
+      aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+      className={`shrink-0 ${className}`}
+    >
+      {children}
+    </svg>
+  );
+}
+
+const TAUTAN_AKTIF = "bg-emerald-50 font-bold text-emerald-700 after:ml-auto after:size-1.5 after:shrink-0 after:rounded-full after:bg-current";
+
+function Navigasi({ user, pathname }: { user: StoredUser | null; pathname: string }) {
+  const roleNames = user?.roles?.map((r) => r.name) ?? [];
+  const grup = GRUP_NAV.map((g) => ({
+    ...g,
+    items: g.items.filter(
+      (item) =>
+        (!item.roles || item.roles.some((r) => roleNames.includes(r))) &&
+        (item.href !== "/pengaturan" || bolehUbahPengaturan(user))
+    ),
+  })).filter((g) => g.items.length > 0);
+
+  const aktif = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const dashboardAktif = aktif("/dashboard");
+  const grupAktif = grup.find((g) => g.items.some((item) => aktif(item.href)))?.id;
+  const ringkas = user !== null && grup.length <= 2;
+  const awal = ringkas ? grup.map((g) => g.id) : grupAktif ? [grupAktif] : [];
+  const [menu, setMenu] = useState({ pathname, ringkas, grupAktif, terbuka: awal });
+  const navRef = useRef<HTMLElement>(null);
+
+  // Peran baru diketahui setelah sesi dimuat (grup halaman aktif bisa baru muncul). Sesuaikan juga saat pindah halaman.
+  if (menu.ringkas !== ringkas || menu.pathname !== pathname || menu.grupAktif !== grupAktif) {
+    const terbuka = ringkas && menu.ringkas
+      ? grup.filter((g) => g.id === grupAktif || menu.terbuka.includes(g.id)).map((g) => g.id)
+      : awal;
+    setMenu({ pathname, ringkas, grupAktif, terbuka });
+  }
+
+  useEffect(() => {
+    navRef.current?.querySelector('a[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [pathname, user]);
+
+  function toggle(id: string) {
+    const terbuka = menu.terbuka.includes(id)
+      ? menu.terbuka.filter((i) => i !== id)
+      : ringkas ? [...menu.terbuka, id] : [id];
+    setMenu({ ...menu, terbuka });
+  }
+
+  return (
+    <nav ref={navRef} aria-label="Navigasi utama" className="min-h-0 flex-1 overflow-y-auto p-2 text-sm">
+      <Link
+        href="/dashboard"
+        aria-current={dashboardAktif ? "page" : undefined}
+        className={`flex min-h-12 items-center gap-3 rounded-lg px-3 lg:min-h-9 ${
+          dashboardAktif ? TAUTAN_AKTIF : "font-semibold text-gray-900 hover:bg-gray-100"
+        }`}
+      >
+        <IkonNav className={dashboardAktif ? "size-5" : "size-5 text-gray-500"}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </IkonNav>
+        Dashboard
+      </Link>
+      {grup.map((g) => {
+        const id = `nav-${g.id}`;
+        const buka = menu.terbuka.includes(g.id);
+        const memuatAktif = g.id === grupAktif;
+        const warnaIkon = memuatAktif ? "" : "text-gray-500";
+        return (
+          <div key={g.id} className="border-t border-gray-200">
+            <button
+              type="button"
+              id={`judul-${id}`}
+              aria-expanded={buka}
+              aria-controls={id}
+              onClick={() => toggle(g.id)}
+              className={`flex min-h-12 w-full items-center gap-2 rounded-lg px-2 text-left font-semibold lg:min-h-10 ${
+                memuatAktif ? "text-emerald-700" : "text-gray-900"
+              } ${memuatAktif && !buka ? "bg-emerald-50" : "hover:bg-gray-100"}`}
+            >
+              <IkonNav className={`size-5 ${warnaIkon}`}>{g.ikon}</IkonNav>
+              {g.label}
+              <IkonNav className={`ml-auto size-4 ${warnaIkon} ${buka ? "rotate-180" : ""}`}>
+                <path d="M6 9l6 6 6-6" />
+              </IkonNav>
+            </button>
+            <div id={id} role="group" aria-labelledby={`judul-${id}`} hidden={!buka} className="mb-2 ml-4 border-l-[3px] border-double border-gray-300 pl-2 lg:mb-1">
+              {g.items.map(({ href, label }) => {
+                const dipilih = aktif(href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={dipilih ? "page" : undefined}
+                    className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] lg:min-h-9 lg:text-sm ${
+                      dipilih ? TAUTAN_AKTIF : "font-medium text-gray-700 hover:bg-gray-100"
+                    }`}
+                  >
+                    {label}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
 
 /** Penyedia dialog dipasang di luar kerangkanya — kerangka itu sendiri ikut memakainya. */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -78,13 +251,6 @@ function Kerangka({ children }: { children: React.ReactNode }) {
     router.replace("/login");
   }
 
-  const roleNames = user?.roles?.map((r) => r.name) ?? [];
-  const visibleNav = NAV.filter(
-    (item) =>
-      (!item.roles || item.roles.some((r) => roleNames.includes(r))) &&
-      (item.href !== "/pengaturan" || bolehUbahPengaturan(user))
-  );
-
   return (
     <div className="flex min-h-screen">
       {navOpen && (
@@ -106,21 +272,7 @@ function Kerangka({ children }: { children: React.ReactNode }) {
             <p className="truncate text-xs text-gray-500">{user?.name}</p>
           </div>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-2">
-          {visibleNav.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`block rounded-lg px-3 py-2 text-sm font-medium ${
-                pathname.startsWith(item.href)
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "text-gray-700 hover:bg-gray-100"
-              }`}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        <Navigasi user={user} pathname={pathname} />
         <PilihTema />
         <button
           onClick={logout}

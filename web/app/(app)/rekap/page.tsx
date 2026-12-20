@@ -74,7 +74,7 @@ export default function RekapPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold text-gray-900">Rekapitulasi Absensi</h2>
+      <h2 className="text-xl font-bold text-gray-900">Rekap Kehadiran</h2>
       {/* Hanya di cetakan: kotak filternya tidak ikut tercetak, jadi rentang tanggalnya
           harus tertulis di lembarnya sendiri. */}
       <p className="hidden text-sm text-gray-700 print:block">
