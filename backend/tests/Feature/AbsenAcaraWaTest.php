@@ -483,6 +483,15 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertDatabaseCount('peserta_acaras', 0);
     }
 
+    public function test_menu_materi_memuat_empat_tautan_termasuk_khot_pegon(): void
+    {
+        $menu = $this->kirim('materi');
+
+        $this->assertSame(4, preg_match_all('/^\d\. .+\nhttps:\/\/\S+$/m', $menu));
+        $this->assertStringEndsWith('/storage/materi/khot-pegon.pdf', $menu);
+        $this->assertSame($menu, $this->kirim('Link'));
+    }
+
     public function test_rekap_mengirim_pdf_ke_pengirim_asli_dan_membatasi_pengiriman(): void
     {
         $lid = '123456789012345@lid';

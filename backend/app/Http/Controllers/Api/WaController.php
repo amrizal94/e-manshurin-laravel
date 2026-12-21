@@ -40,7 +40,8 @@ class WaController extends Controller
     private const MENU_MATERI = "Materi Sosialisasi Munaqosah & Raport 🙏\n\n"
         ."1. Materi sosialisasi munaqosah dan raport Caberawit\nhttps://s.id/munaqqosyah\n\n"
         ."2. Video 29 karakter\nhttps://s.id/video29k\n\n"
-        ."3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik";
+        ."3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik\n\n"
+        ."4. Materi menulis khot & pegon munaqosah semester 1 (Kelas 1-3)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/khot-pegon.pdf";
 
     private const BELUM_TERDAFTAR = "Halo, nomor ini belum terdaftar sebagai koordinator kelompok 🙏\n"
         ."Kode daftar berisi 6 huruf/angka yang dibagikan pengurus desa (tiap kelompok berbeda).\n"
