@@ -267,8 +267,8 @@ function Kerangka({ children }: { children: React.ReactNode }) {
       >
         <div className="flex items-center gap-2 border-b border-gray-200 p-4">
           <Image src="/logo.png" alt="" width={32} height={32} className="rounded-full bg-white p-0.5 ring-1 ring-[color:var(--garis)]" />
-          <div>
-            <h1 className="judul-hud text-base text-gray-900">E-Manshurin</h1>
+          <div className="min-w-0">
+            <h1 className="judul-hud whitespace-nowrap text-sm text-gray-900">E-Manshurin</h1>
             <p className="truncate text-xs text-gray-500">{user?.name}</p>
           </div>
         </div>

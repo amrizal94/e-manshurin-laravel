@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import QRCode from "qrcode";
 import { api, ApiError, type ApiResponse } from "@/lib/api";
+import { useKonfirmasi } from "@/components/Konfirmasi";
 
 const PetaAcara = dynamic(() => import("./PetaAcara"), { ssr: false, loading: () => <p className="h-52 text-sm text-gray-500">Memuat peta...</p> });
 
@@ -21,6 +22,7 @@ export interface Acara {
   lng: number | null;
   radius_m: number;
   penutup: string | null;
+  peserta: number;
   status: "akan_datang" | "berjalan" | "lewat";
 }
 
@@ -37,9 +39,10 @@ const tanggalPendek = (t: string) => t ? TANGGAL.format(new Date(t)) : "-";
 const LANGKAH = ["Acara", "Jadwal", "Lokasi"];
 const KOLOM = [["nama", "daerah_id", "peran"], ["tanggal", "konfirmasi", "konfirmasi_mulai", "hadir_mulai"], ["lat", "lng", "radius_m", "penutup"]];
 
-export default function FormAcara({ acara, meta, selesai, batal }: {
-  acara: Acara | null; meta: MetaAcara; selesai: (acara: Acara) => void; batal: () => void;
+export default function FormAcara({ acara, meta, selesai, dihapus, batal }: {
+  acara: Acara | null; meta: MetaAcara; selesai: (acara: Acara) => void; dihapus: () => void; batal: () => void;
 }) {
+  const tanya = useKonfirmasi();
   const [form, setForm] = useState({
     nama: acara?.nama ?? "", daerah_id: acara?.daerah_id?.toString() ?? "",
     peran: acara?.peran ?? "", tanggal: acara?.tanggal ?? "", konfirmasi: acara?.konfirmasi ?? false,
@@ -141,6 +144,31 @@ export default function FormAcara({ acara, meta, selesai, batal }: {
         if (salah >= 0) setLangkah(salah);
         else setPesan(err.message);
       } else setPesan(err instanceof Error ? err.message : "Gagal menyimpan acara.");
+    } finally {
+      setMenyimpan(false);
+    }
+  }
+
+  async function hapus() {
+    if (!acara) return;
+    setMenyimpan(true);
+    setPesan("");
+    try {
+      // Dibaca ulang: bot bisa menambah peserta selama formulir terbuka.
+      const peserta = (await api<Acara[]>("/acara")).data.find((a) => a.kode === acara.kode)?.peserta;
+      if (peserta === undefined) return dihapus();
+      const setuju = await tanya({
+        pesan: `Hapus acara "${acara.nama}"?`,
+        keterangan: peserta
+          ? `${peserta} orang yang sudah tercatat di acara ini ikut terhapus dan tidak bisa dikembalikan. Bot berhenti melayani acara ini.`
+          : "Belum ada peserta yang tercatat. Bot berhenti melayani acara ini.",
+        bahaya: true,
+      });
+      if (!setuju) return;
+      await api(`/acara/${encodeURIComponent(acara.kode)}?peserta=${peserta}`, { method: "DELETE" });
+      dihapus();
+    } catch (err) {
+      setPesan(err instanceof Error ? err.message : "Gagal menghapus acara.");
     } finally {
       setMenyimpan(false);
     }
@@ -256,6 +284,9 @@ export default function FormAcara({ acara, meta, selesai, batal }: {
         {langkah > 0 && <button type="button" className={TOMBOL} disabled={menyimpan} onClick={() => setLangkah(langkah - 1)}>Sebelumnya</button>}
         <button type="button" className={`${UTAMA} flex-1`} disabled={menyimpan || mencari} onClick={langkah === 2 ? simpan : lanjut}>{menyimpan ? "Menyimpan..." : langkah === 2 ? "Simpan acara" : "Selanjutnya"}</button>
       </div>
+      {acara && <div className="border-t border-gray-200 pt-3 text-xs">
+        <button type="button" className="font-semibold text-red-700 underline disabled:opacity-50" disabled={menyimpan} onClick={hapus}>Hapus acara</button>
+      </div>}
     </section>
   );
 }

@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Acara;
 use App\Models\Daerah;
+use App\Models\PesertaAcara;
 use App\Models\User;
 use App\Support\AbsenAcaraWa;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -15,6 +17,12 @@ use Tests\TestCase;
 class AcaraKelolaTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(Carbon::parse('2026-12-21 03:00:00', 'UTC'));
+    }
 
     private function akun(string $role = 'super_admin'): User
     {
@@ -54,6 +62,7 @@ class AcaraKelolaTest extends TestCase
         $this->getJson('/api/acara')->assertOk();
         $this->postJson('/api/acara', [])->assertForbidden();
         $this->patchJson('/api/acara/'.Acara::first()->kode, [])->assertForbidden();
+        $this->deleteJson('/api/acara/'.Acara::first()->kode.'?peserta=0')->assertForbidden();
         $this->getJson('/api/acara/titik?url=https://google.com/maps')->assertForbidden();
     }
 
@@ -69,6 +78,59 @@ class AcaraKelolaTest extends TestCase
         $this->patchJson('/api/acara/'.$kode, $data)->assertOk()->assertJsonPath('data.hadir_mulai', '20:15');
         $this->travelTo(Carbon::parse('2026-12-30 12:45:00', 'UTC'));
         $this->assertStringContainsString('20.15 WIB', app(AbsenAcaraWa::class)->balas('628000000001', 'HADIR'));
+    }
+
+    public function test_acara_lewat_terkunci(): void
+    {
+        $this->actingAs($this->akun());
+        $data = $this->data(['konfirmasi' => false]);
+        $this->postJson('/api/acara', ['tanggal' => '2026-12-20'] + $data)->assertUnprocessable()->assertJsonPath('errors.tanggal.0', 'Tanggal acara sudah lewat.');
+        $kode = $this->postJson('/api/acara', $data)->assertCreated()->json('data.kode');
+
+        // Hari acara s/d 23:59 WIB masih bisa dibetulkan; lewat tengah malam WIB terkunci, walau tanpa peserta.
+        $this->travelTo(Carbon::parse('2026-12-30 16:59:00', 'UTC'));
+        $this->patchJson("/api/acara/{$kode}", ['nama' => 'Nama Betul'] + $data)->assertOk();
+        $this->travelTo(Carbon::parse('2026-12-30 17:01:00', 'UTC'));
+        $this->patchJson("/api/acara/{$kode}", ['nama' => 'Diubah', 'tanggal' => '2027-01-05'] + $data)->assertUnprocessable()->assertJsonValidationErrors('acara');
+        $this->deleteJson("/api/acara/{$kode}?peserta=0")->assertUnprocessable()->assertJsonValidationErrors('acara');
+        $this->assertDatabaseHas('acaras', ['kode' => $kode, 'nama' => 'Nama Betul']);
+    }
+
+    public function test_hapus_acara_menjaga_daftar_hadir(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-28 03:00:00', 'UTC'));
+        $this->actingAs($this->akun());
+        $kode = $this->postJson('/api/acara', $this->data())->assertCreated()->assertJsonPath('data.peserta', 0)->json('data.kode');
+        $lama = 'pengajian-mt-2026-12-19';
+        foreach ([$kode, $lama] as $i => $acara) {
+            PesertaAcara::create(['acara' => $acara, 'pengirim' => 'uji'.$i, 'nama' => 'Peserta', 'peran' => 'ppg', 'hadir_at' => now()]);
+        }
+        $this->assertSame($kode, AbsenAcaraWa::acara()['kode']);
+
+        // Jumlah di dialog sudah basi (0, padahal 1), acara lewat, dan tanpa jumlah: ditolak.
+        $this->deleteJson("/api/acara/{$kode}?peserta=0")->assertUnprocessable();
+        $this->deleteJson("/api/acara/{$lama}?peserta=1")->assertUnprocessable();
+        $this->deleteJson("/api/acara/{$kode}")->assertUnprocessable();
+        $this->assertSame(2, PesertaAcara::count());
+
+        // Pendaftar masuk tepat sesudah dihitung, sebelum dihapus: semuanya batal, tidak ada yang hilang.
+        $sela = true;
+        DB::listen(function ($q) use (&$sela, $kode) {
+            if ($sela && str_contains($q->sql, 'count(*)') && str_contains($q->sql, 'peserta_acaras')) {
+                $sela = false;
+                PesertaAcara::create(['acara' => $kode, 'pengirim' => 'sela', 'nama' => 'Sela', 'peran' => 'ppg']);
+            }
+        });
+        $this->deleteJson("/api/acara/{$kode}?peserta=1")->assertUnprocessable();
+        $this->assertFalse($sela);
+        $this->assertDatabaseHas('acaras', ['kode' => $kode]);
+        $this->assertDatabaseHas('peserta_acaras', ['acara' => $kode, 'pengirim' => 'uji0']);
+
+        $this->deleteJson("/api/acara/{$kode}?peserta=".PesertaAcara::where('acara', $kode)->count())->assertOk();
+        $this->assertDatabaseMissing('acaras', ['kode' => $kode]);
+        $this->assertSame($lama, PesertaAcara::sole()->acara);
+        $this->assertSame($lama, AbsenAcaraWa::acara()['kode']);
+        $this->assertDatabaseHas('activity_log', ['description' => 'Acara dihapus']);
     }
 
     public function test_kode_bentrok_diberi_akhiran(): void

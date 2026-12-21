@@ -127,7 +127,7 @@ export default function AcaraPage() {
   function pilihAcara(acara: Acara) {
     setKode(acara.kode);
     setPoster(null);
-    if (superAdmin) setForm(acara);
+    if (superAdmin) setForm(acara.status === "lewat" ? undefined : acara);
     void muat(acara.kode);
   }
 
@@ -138,6 +138,14 @@ export default function AcaraPage() {
     setFilter("Semua");
     void muatDaftar();
     void muat(acara.kode);
+  }
+
+  function terhapus() {
+    setForm(undefined);
+    setPoster(null);
+    setKode("");
+    void muatDaftar();
+    void muat("");
   }
 
   async function unduhCsv() {
@@ -199,7 +207,8 @@ export default function AcaraPage() {
         </button>)}
         {meta && !daftar.some((a) => filter === "Semua" || (filter === "Lewat" ? a.status === "lewat" : a.status !== "lewat")) && <p className="text-sm text-gray-500">Belum ada acara.</p>}
       </section>
-      {superAdmin && meta && form !== undefined && <FormAcara key={form?.kode ?? "baru"} acara={form} meta={meta} selesai={tersimpan} batal={() => setForm(undefined)} />}
+      {superAdmin && meta && form !== undefined && <FormAcara key={form?.kode ?? "baru"} acara={form} meta={meta} selesai={tersimpan} dihapus={terhapus} batal={() => setForm(undefined)} />}
+      {superAdmin && form === undefined && daftar.some((a) => a.kode === kode && a.status === "lewat") && <p className="text-sm text-gray-500">Acara ini sudah lewat, jadi tidak bisa diubah atau dihapus. Rekapnya tetap bisa dilihat dan diunduh.</p>}
       {superAdmin && poster && meta && <BahanPoster nama={poster.nama} tautan={meta.wa_hadir} />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

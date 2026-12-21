@@ -123,6 +123,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:super_admin')->group(function () {
         Route::post('/acara', [AcaraController::class, 'store']);
         Route::patch('/acara/{acara:kode}', [AcaraController::class, 'update']);
+        Route::delete('/acara/{acara:kode}', [AcaraController::class, 'destroy']);
         Route::get('/acara/titik', [AcaraController::class, 'titik']);
         Route::get('/activity-logs', [ActivityLogController::class, 'index']);
     });

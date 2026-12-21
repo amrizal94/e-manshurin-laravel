@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -25,7 +26,7 @@ class AcaraController extends Controller
     {
         return response()->json([
             'success' => true,
-            'data' => Acara::with('daerah')->orderByDesc('tanggal')->orderByDesc('id')->get()->map($this->baris(...)),
+            'data' => Acara::with('daerah')->withCount('peserta')->orderByDesc('tanggal')->orderByDesc('id')->get()->map($this->baris(...)),
             'meta' => [
                 'wa_hadir' => 'https://wa.me/'.config('services.wa.healthcheck_target').'?text=HADIR',
                 'daerah' => Daerah::orderBy('nama')->get(['id', 'nama']),
@@ -41,6 +42,7 @@ class AcaraController extends Controller
 
         return $acara->only(['kode', 'nama', 'daerah_id', 'hadir_mulai', 'konfirmasi', 'peran', 'lat', 'lng', 'radius_m', 'penutup']) + [
             'daerah' => $acara->daerah?->nama,
+            'peserta' => $acara->peserta_count ?? $acara->peserta()->count(),
             'tanggal' => $tanggal,
             'konfirmasi_mulai' => $mulai,
             'status' => $hari > $tanggal ? 'lewat' : ($hari < $mulai ? 'akan_datang' : 'berjalan'),
@@ -53,7 +55,8 @@ class AcaraController extends Controller
             'nama' => 'required|string|max:150',
             'daerah_id' => 'required|integer|exists:daerahs,id',
             // Bot hanya melayani satu acara per hari (AbsenAcaraWa::acara()); yang kedua akan diabaikan diam-diam.
-            'tanggal' => ['bail', 'required', 'date', function (string $kolom, string $nilai, \Closure $gagal) use ($acara) {
+            // Yang sudah lewat terkunci, jadi salah tanggal harus ditahan di sini.
+            'tanggal' => ['bail', 'required', 'date', 'after_or_equal:'.now(config('app.zona_lokal'))->toDateString(), function (string $kolom, string $nilai, \Closure $gagal) use ($acara) {
                 $lain = Acara::whereDate('tanggal', Carbon::parse($nilai)->toDateString())->whereKeyNot($acara?->id)->value('nama');
                 if ($lain !== null) {
                     $gagal("Tanggal ini sudah dipakai acara \"{$lain}\". Bot hanya melayani satu acara per hari.");
@@ -74,6 +77,7 @@ class AcaraController extends Controller
             'exists' => 'Daerah tidak ditemukan.',
             'date' => ':attribute harus berupa tanggal yang sah.',
             'boolean' => 'Pilihan konfirmasi tidak sah.',
+            'after_or_equal' => 'Tanggal acara sudah lewat.',
             'before_or_equal' => 'Tanggal acara tidak boleh sebelum mulai konfirmasi.',
             'date_format' => 'Jam harus dalam format jam dan menit.',
             'in' => 'Pilihan peran tidak sah.',
@@ -112,11 +116,40 @@ class AcaraController extends Controller
         return response()->json(['success' => true, 'data' => $this->baris($acara)], 201);
     }
 
+    /** Acara lewat = arsip rekap: tidak diubah, tidak dihapus. */
+    private function tolakLewat(Acara $acara): void
+    {
+        if ($acara->tanggal->toDateString() < now(config('app.zona_lokal'))->toDateString()) {
+            throw ValidationException::withMessages(['acara' => 'Acara yang sudah lewat tidak bisa diubah atau dihapus.']);
+        }
+    }
+
     public function update(Request $request, Acara $acara): JsonResponse
     {
+        $this->tolakLewat($acara);
         $acara->update($this->validasi($request, $acara));
 
         return response()->json(['success' => true, 'data' => $this->baris($acara->refresh())]);
+    }
+
+    /** `peserta` = jumlah orang yang tampil di dialog konfirmasi; berubah sejak itu = ditolak, bukan ikut terhapus diam-diam. */
+    public function destroy(Request $request, Acara $acara): JsonResponse
+    {
+        $data = $request->validate(['peserta' => 'required|integer']);
+
+        DB::transaction(function () use ($request, $acara, $data) {
+            $acara = Acara::with('daerah')->lockForUpdate()->findOrFail($acara->id);
+            $this->tolakLewat($acara);
+            $baris = $this->baris($acara);
+            // Yang dibandingkan jumlah baris yang benar-benar terhapus: pendaftar yang masuk di sela-sela pun membatalkan transaksi.
+            if ($acara->peserta()->delete() !== (int) $data['peserta']) {
+                throw ValidationException::withMessages(['peserta' => 'Jumlah peserta baru saja berubah. Ketuk Hapus acara lagi untuk melihat jumlah terbaru.']);
+            }
+            $acara->delete();
+            activity()->causedBy($request->user())->withProperties($baris)->log('Acara dihapus');
+        });
+
+        return response()->json(['success' => true, 'message' => 'Acara dihapus', 'data' => null]);
     }
 
     public function titik(Request $request): JsonResponse
