@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Acara;
 use App\Models\Desa;
 use App\Models\Kelompok;
 use App\Models\PesertaAcara;
@@ -20,23 +21,52 @@ class AbsenAcaraWa
     /** Setting '1' = daftar hadir wajib kirim lokasi WA dalam radius_m. Bawaan mati. */
     public const SAKLAR_LOKASI = 'acara_lokasi';
 
-    public static function acara(): array
+    private array $acaraAktif;
+
+    public static function acara(?string $kode = null): ?array
     {
-        return config('acara');
+        $query = Acara::with('daerah');
+        $hari = now(config('app.zona_lokal'))->toDateString();
+        $acara = $kode !== null
+            ? $query->where('kode', $kode)->first()
+            : ((clone $query)->where('tanggal', '>=', $hari)->orderBy('tanggal')->orderBy('id')->first()
+                ?? $query->orderByDesc('tanggal')->orderByDesc('id')->first());
+        if (! $acara) {
+            return null;
+        }
+
+        return [
+            'kode' => $acara->kode,
+            'daerah' => $acara->daerah?->nama,
+            'nama' => $acara->nama,
+            'konfirmasi_mulai' => $acara->konfirmasi_mulai->toDateString(),
+            'tanggal' => $acara->tanggal->toDateString(),
+            'hadir_mulai' => $acara->hadir_mulai,
+            'lokasi' => $acara->lat !== null && $acara->lng !== null ? [$acara->lat, $acara->lng] : null,
+            'radius_m' => $acara->radius_m,
+            'konfirmasi' => $acara->konfirmasi,
+            'peran' => $acara->peran,
+            'penutup' => $acara->penutup,
+        ];
     }
 
     public static function hariAcara(): bool
     {
-        return now(config('app.zona_lokal'))->toDateString() === self::acara()['tanggal'];
+        return now(config('app.zona_lokal'))->toDateString() === (self::acara()['tanggal'] ?? null);
     }
 
     private function tanggalAcara(): string
     {
-        return Carbon::parse(self::acara()['tanggal'])->locale('id')->translatedFormat('l, j M');
+        return Carbon::parse($this->acaraAktif['tanggal'])->locale('id')->translatedFormat('l, j M');
     }
 
     public function balas(string $pengirim, string $pesan): ?string
     {
+        $acara = self::acara();
+        if ($acara === null) {
+            return null;
+        }
+        $this->acaraAktif = $acara;
         $pesan = trim($pesan);
         // Salam di depan boleh ("Assalamualaikum\nHADIR", "Assalamu'alaikum wr wb, hadir"); "tidak bisa hadir" tetap bukan.
         $salam = "(?:as+[\\w']*|m?u?'?alaikum[\\w']*|wa?r[ao]hmatu[\\w']*|wa?bar[ao]katu[\\w']*|wr|wb|wa|selamat|pagi|siang|sore|malam|halo|hai)";
@@ -45,24 +75,27 @@ class AbsenAcaraWa
         $lokal = $sekarang->copy()->setTimezone(config('app.zona_lokal'));
         $hari = $lokal->toDateString();
 
-        if ($hari > self::acara()['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
+        if ($hari > $this->acaraAktif['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
             return null;
         }
-        $hariH = $hari === self::acara()['tanggal'];
-        $fase = $hariH && $lokal->format('H:i') >= self::acara()['hadir_mulai'] ? 'hadir' : 'konfirmasi';
+        $hariH = $hari === $this->acaraAktif['tanggal'];
+        $fase = $hariH && $lokal->format('H:i') >= $this->acaraAktif['hadir_mulai'] ? 'hadir' : 'konfirmasi';
         // "cek lokasi" (uji jarak, tanpa tulis data) boleh sebelum daftar hadir dibuka: uji HP->gateway->bot malam sebelumnya.
         $cek = strtolower($pesan) === 'cek lokasi';
-
-        if (! $cek && (self::acara()['konfirmasi'] ?? true) === false && $fase === 'konfirmasi') {
-            return $mulai ? 'Daftar hadir *'.self::acara()['nama']."* dibuka {$this->tanggalAcara()} pukul {$this->jamHadir()} 🙏" : null;
+        if ($cek && $acara['lokasi'] === null) {
+            return null;
         }
-        if (! $cek && $hari < self::acara()['konfirmasi_mulai']) {
-            $dibuka = Carbon::parse(self::acara()['konfirmasi_mulai'])->locale('id')->translatedFormat('l j M');
+
+        if (! $cek && ($this->acaraAktif['konfirmasi'] ?? true) === false && $fase === 'konfirmasi') {
+            return $mulai ? 'Daftar hadir *'.$this->acaraAktif['nama']."* dibuka {$this->tanggalAcara()} pukul {$this->jamHadir()} 🙏" : null;
+        }
+        if (! $cek && $hari < $this->acaraAktif['konfirmasi_mulai']) {
+            $dibuka = Carbon::parse($this->acaraAktif['konfirmasi_mulai'])->locale('id')->translatedFormat('l j M');
 
             return $mulai ? "Konfirmasi dibuka {$dibuka} 🙏" : null;
         }
 
-        $kunci = 'wa:acara:'.hash_hmac('sha256', $pengirim, config('app.key'));
+        $kunci = 'wa:acara:'.$acara['kode'].':'.hash_hmac('sha256', $pengirim, config('app.key'));
 
         return Cache::lock($kunci.':lock', 15)->block(5,
             fn () => $this->proses($kunci, $pengirim, $pesan, $mulai ? '' : null, $fase, $sekarang));
@@ -75,7 +108,7 @@ class AbsenAcaraWa
     public function pesanBebas(string $pengirim, string $pesan): ?string
     {
         $lokal = now()->setTimezone(config('app.zona_lokal'));
-        if ($pengirim === '' || $lokal->toDateString() !== self::acara()['tanggal']) {
+        if ($pengirim === '' || $lokal->toDateString() !== (self::acara()['tanggal'] ?? null)) {
             return null;
         }
         if (self::jumlahHurufSelainSalam($pesan) < 10
@@ -103,12 +136,12 @@ class AbsenAcaraWa
     /** Hari acara, sebelum daftar hadir dibuka: jangan sampai peserta mengira sudah absen. */
     private function sebelumHadir(string $fase): bool
     {
-        return $fase === 'konfirmasi' && now()->setTimezone(config('app.zona_lokal'))->toDateString() === self::acara()['tanggal'];
+        return $fase === 'konfirmasi' && now()->setTimezone(config('app.zona_lokal'))->toDateString() === $this->acaraAktif['tanggal'];
     }
 
     private function jamHadir(): string
     {
-        return str_replace(':', '.', self::acara()['hadir_mulai']).' WIB';
+        return str_replace(':', '.', $this->acaraAktif['hadir_mulai']).' WIB';
     }
 
     private function proses(string $kunci, string $pengirim, string $pesan, ?string $namaAwal, string $fase, Carbon $sekarang): ?string
@@ -181,11 +214,12 @@ class AbsenAcaraWa
 
     public function menungguLokasi(string $pengirim): bool
     {
-        if (now(config('app.zona_lokal'))->toDateString() > self::acara()['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
+        $acara = self::acara();
+        if ($acara === null || now(config('app.zona_lokal'))->toDateString() > $acara['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
             return false;
         }
 
-        $sesi = Cache::get('wa:acara:'.hash_hmac('sha256', $pengirim, config('app.key')), []);
+        $sesi = Cache::get('wa:acara:'.$acara['kode'].':'.hash_hmac('sha256', $pengirim, config('app.key')), []);
 
         return ($sesi['langkah'] ?? null) === 'lokasi';
     }
@@ -193,11 +227,13 @@ class AbsenAcaraWa
     /** Pesan lokasi WA untuk daftar hadir atau "cek lokasi". */
     public function lokasi(string $pengirim, float $lat, float $lng): ?string
     {
+        $acara = self::acara();
         $hari = now(config('app.zona_lokal'))->toDateString();
-        if ($hari > self::acara()['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
+        if ($acara === null || $acara['lokasi'] === null || $hari > $acara['tanggal'] || $pengirim === '' || strlen($pengirim) > 40) {
             return null;
         }
-        $kunci = 'wa:acara:'.hash_hmac('sha256', $pengirim, config('app.key'));
+        $this->acaraAktif = $acara;
+        $kunci = 'wa:acara:'.$acara['kode'].':'.hash_hmac('sha256', $pengirim, config('app.key'));
 
         return Cache::lock($kunci.':lock', 15)->block(5, function () use ($kunci, $pengirim, $lat, $lng) {
             $sesi = Cache::get($kunci, []);
@@ -208,10 +244,10 @@ class AbsenAcaraWa
                 if (! in_array($langkah, [null, 'sudah'], true)) {
                     return 'Lokasi diterima, tapi isian belum selesai. Balas pertanyaan terakhir dulu, lalu kirim lokasi lagi 🙏';
                 }
-                if ($lokal->toDateString() < self::acara()['tanggal']) {
+                if ($lokal->toDateString() < $this->acaraAktif['tanggal']) {
                     return null;
                 }
-                if ($lokal->format('H:i') < self::acara()['hadir_mulai']) {
+                if ($lokal->format('H:i') < $this->acaraAktif['hadir_mulai']) {
                     return "Daftar hadir dibuka pukul {$this->jamHadir()}, kirim *HADIR* lalu lokasi saat itu 🙏";
                 }
                 $terdaftar = $this->peserta($pengirim);
@@ -226,8 +262,8 @@ class AbsenAcaraWa
                 }
                 $sesi = [];
             }
-            $jarak = (int) round($this->jarak($lat, $lng));
-            $batas = self::acara()['radius_m'];
+            $jarak = (int) round($this->jarak($lat, $lng, $this->acaraAktif));
+            $batas = $this->acaraAktif['radius_m'];
             if ($langkah === 'cek') {
                 Cache::forget($kunci);
 
@@ -253,7 +289,8 @@ class AbsenAcaraWa
 
     private function wajibLokasi(): bool
     {
-        return Setting::get(self::SAKLAR_LOKASI) === '1';
+        // Acara tanpa titik lokasi: saklar diabaikan, kalau tidak peserta tertahan di langkah lokasi.
+        return Setting::get(self::SAKLAR_LOKASI) === '1' && (self::acara()['lokasi'] ?? null) !== null;
     }
 
     public function tanyaLokasi(): string
@@ -263,9 +300,13 @@ class AbsenAcaraWa
     }
 
     /** Jarak (meter) ke titik acara, rumus haversine. */
-    public static function jarak(float $lat, float $lng): float
+    public static function jarak(float $lat, float $lng, ?array $acara = null): ?float
     {
-        [$lat0, $lng0] = self::acara()['lokasi'];
+        $lokasi = ($acara ?? self::acara())['lokasi'] ?? null;
+        if ($lokasi === null) {
+            return null;
+        }
+        [$lat0, $lng0] = $lokasi;
         $a = sin(deg2rad($lat - $lat0) / 2) ** 2
             + cos(deg2rad($lat0)) * cos(deg2rad($lat)) * sin(deg2rad($lng - $lng0) / 2) ** 2;
 
@@ -274,7 +315,7 @@ class AbsenAcaraWa
 
     private function peserta(string $pengirim): PesertaAcara
     {
-        return PesertaAcara::firstOrNew(['acara' => self::acara()['kode'], 'pengirim' => $pengirim]);
+        return PesertaAcara::firstOrNew(['acara' => $this->acaraAktif['kode'], 'pengirim' => $pengirim]);
     }
 
     private function tanyaNama(string $fase): string
@@ -283,9 +324,9 @@ class AbsenAcaraWa
         // Pertanyaan harus di baris terakhir: catatan jam di atasnya (16 Des, peserta berhenti mengira disuruh menunggu).
         $catatan = $this->sebelumHadir($fase) ? "Daftar hadir baru dibuka pukul {$this->jamHadir()}.\n\n" : '';
         $aksi .= $catatan === '' ? '' : ' dulu';
-        $khusus = ($peran = self::acara()['peran'] ?? null) ? 'Khusus *'.PesertaAcara::PERAN[$peran]."*.\n\n" : '';
+        $khusus = ($peran = $this->acaraAktif['peran'] ?? null) ? 'Khusus *'.PesertaAcara::PERAN[$peran]."*.\n\n" : '';
 
-        return 'Assalamualaikum 🙏'."\n*".self::acara()['nama']."* ({$this->tanggalAcara()})\n\n"
+        return 'Assalamualaikum 🙏'."\n*".$this->acaraAktif['nama']."* ({$this->tanggalAcara()})\n\n"
             ."{$khusus}{$catatan}{$aksi} — silakan tulis *nama lengkap* Bapak/Ibu saja, tanpa desa/kelompok:";
     }
 
@@ -304,7 +345,7 @@ class AbsenAcaraWa
 
         $sesi['nama'] = $nama;
         // Acara satu peran (Pengajian MT 19 Des, permintaan panitia): langkah pilih peran dilewati.
-        if ($peran = self::acara()['peran'] ?? null) {
+        if ($peran = $this->acaraAktif['peran'] ?? null) {
             $sesi['peran'] = $peran;
 
             return $this->tanyaDesa($sesi);
@@ -353,7 +394,7 @@ class AbsenAcaraWa
 
     private function tanyaDesa(array &$sesi): string
     {
-        return $this->tanyaPilihan($sesi, 'desa', Desa::whereRelation('daerah', 'nama', self::acara()['daerah'])->orderBy('nama')->orderBy('id')->get(),
+        return $this->tanyaPilihan($sesi, 'desa', Desa::whereRelation('daerah', 'nama', $this->acaraAktif['daerah'])->orderBy('nama')->orderBy('id')->get(),
             'Silakan pilih *Desa* (balas *angka saja*):');
     }
 
@@ -403,7 +444,7 @@ class AbsenAcaraWa
         $identitas = $this->identitas($peserta);
 
         // Penutup acara (permintaan panitia 18 Des): kalimat terakhir sesudah absen selesai, menggantikan baris Arab di tengah.
-        if ($fase === 'hadir' && ($penutup = self::acara()['penutup'] ?? null)) {
+        if ($fase === 'hadir' && ($penutup = $this->acaraAktif['penutup'] ?? null)) {
             return "✅ *Kehadiran tercatat*\n{$identitas}\n\nData salah? Balas *ubah*.\n\n{$penutup}";
         }
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Acara;
 use App\Models\Daerah;
 use App\Models\Desa;
 use App\Models\Kelompok;
@@ -47,16 +48,7 @@ class AbsenAcaraWaTest extends TestCase
     {
         parent::setUp();
 
-        config(['acara' => [
-            'kode' => 'sosialisasi-munaqosah-2026-12',
-            'daerah' => 'Kediri Selatan 1',
-            'nama' => 'Sosialisasi Munaqosah & Raport',
-            'konfirmasi_mulai' => '2026-12-13',
-            'tanggal' => '2026-12-16',
-            'hadir_mulai' => '19:30',
-            'lokasi' => [-7.8452807, 112.0649259],
-            'radius_m' => 200,
-        ]]);
+        Acara::where('kode', '!=', 'sosialisasi-munaqosah-2026-12')->delete();
 
         $this->travelTo(Carbon::parse('2026-12-14 01:12:00', 'UTC'));
         config([
@@ -68,6 +60,7 @@ class AbsenAcaraWaTest extends TestCase
         Setting::set(Setting::BOT_WA_AKTIF, '0');
 
         $daerah = Daerah::create(['nama' => 'Kediri Selatan 1']);
+        Acara::query()->update(['daerah_id' => $daerah->id]);
         $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Uji']);
         $this->kelompok = Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Uji']);
     }
@@ -327,10 +320,10 @@ class AbsenAcaraWaTest extends TestCase
         $this->travelTo(Carbon::parse($waktu, 'Asia/Jakarta'));
         Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, $saklar ? '1' : '0');
         if ($langkah !== null) {
-            Cache::put('wa:acara:'.hash_hmac('sha256', $pengirim, config('app.key')), ['langkah' => $langkah], 10800);
+            Cache::put('wa:acara:'.AbsenAcaraWa::acara()['kode'].':'.hash_hmac('sha256', $pengirim, config('app.key')), ['langkah' => $langkah], 10800);
         }
         if ($sudahHadir) {
-            PesertaAcara::create(['acara' => config('acara.kode'), 'pengirim' => $pengirim, 'nama' => 'Budi Santoso', 'peran' => 'ppg', 'hadir_at' => now()]);
+            PesertaAcara::create(['acara' => AbsenAcaraWa::acara()['kode'], 'pengirim' => $pengirim, 'nama' => 'Budi Santoso', 'peran' => 'ppg', 'hadir_at' => now()]);
         }
         $payload = ['type' => $jenis, 'from' => $pengirim] + ($jenis === 'location' ? self::LOKASI_DEKAT : []);
         $balasan = $this->kirim($pesan, $payload);
@@ -383,6 +376,17 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertSame($lokasi, $this->kirim('', ['type' => 'unknown']));
         $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('', self::LOKASI_DEKAT));
         $this->assertSame('Diabaikan', $this->kirim('', ['type' => 'image']));
+    }
+
+    public function test_saklar_lokasi_diabaikan_bila_acara_tanpa_titik(): void
+    {
+        Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
+        Acara::query()->update(['lat' => null, 'lng' => null]);
+        $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
+        $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('4'));
+        $this->assertNotNull(PesertaAcara::sole()->hadir_at);
     }
 
     public function test_saklar_lokasi_menahan_daftar_hadir_sampai_lokasi_di_area(): void

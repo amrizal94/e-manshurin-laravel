@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Absensi;
+use App\Models\Acara;
 use App\Models\Daerah;
 use App\Models\Desa;
 use App\Models\Jamaah;
@@ -48,6 +49,7 @@ class WaApiTest extends TestCase
         // malam dan pukul tujuh pagi WIB, saat tanggal UTC masih kemarin.
         Carbon::setTestNow(Carbon::parse('2026-07-21 05:00:00', 'UTC'));
 
+        Acara::where('kode', '!=', 'pengajian-mt-2026-12-19')->delete();
         config([
             'services.wa.device_api_key' => self::SECRET,
             'services.wa.gateway_url' => 'https://wa.kreasikaryaarjuna.co.id',
@@ -172,7 +174,7 @@ class WaApiTest extends TestCase
     public function test_salam_dan_media_yang_diabaikan_tidak_menghabiskan_jatah_bantuan(): void
     {
         Setting::set(Setting::BOT_WA_AKTIF, '1');
-        config(['acara.tanggal' => '2026-07-20']);
+        Acara::query()->update(['tanggal' => '2026-07-20']);
         Http::fake(['*/api/send' => Http::response(['success' => true])]);
         foreach (['terima kasih', 'Assalamualaikum', 'aamiin, jazakallah', 'ok siap nggih 🙏'] as $pesan) {
             $this->kirimWebhook($this->payloadIzin($pesan))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
@@ -197,7 +199,7 @@ class WaApiTest extends TestCase
         $this->kirimWebhook($this->payloadIzin('Soal'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
         $this->kirimWebhook(['type' => 'image', 'message_id' => 'media-diabaikan'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
         Setting::set(Setting::BOT_WA_AKTIF, '1');
-        config(['acara.tanggal' => '2026-07-21']);
+        Acara::query()->update(['tanggal' => '2026-07-21']);
         $this->kirimWebhook($this->payloadIzin('Soal'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
         $this->kirimWebhook(['type' => 'image'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
         Http::assertNothingSent();

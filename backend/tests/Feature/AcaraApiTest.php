@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Acara;
 use App\Models\Daerah;
 use App\Models\Desa;
 use App\Models\Kelompok;
@@ -26,19 +27,11 @@ class AcaraApiTest extends TestCase
     {
         parent::setUp();
 
-        config(['acara' => [
-            'kode' => 'sosialisasi-munaqosah-2026-12',
-            'daerah' => 'Kediri Selatan 1',
-            'nama' => 'Sosialisasi Munaqosah & Raport',
-            'konfirmasi_mulai' => '2026-12-13',
-            'tanggal' => '2026-12-16',
-            'hadir_mulai' => '19:30',
-            'lokasi' => [-7.8452807, 112.0649259],
-            'radius_m' => 200,
-        ]]);
+        Acara::where('kode', '!=', 'sosialisasi-munaqosah-2026-12')->delete();
 
         config(['app.zona_lokal' => 'Asia/Jakarta']);
         $this->daerah = Daerah::create(['nama' => 'Kediri Selatan 1']);
+        Acara::query()->update(['daerah_id' => $this->daerah->id]);
         $desa = Desa::create(['daerah_id' => $this->daerah->id, 'nama' => 'Alfa']);
         $desaLain = Desa::create(['daerah_id' => $this->daerah->id, 'nama' => 'Beta']);
         $this->kelompok = Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok A']);
@@ -127,7 +120,7 @@ class AcaraApiTest extends TestCase
 
     public function test_acara_mt_hanya_mengekspor_slot_mt(): void
     {
-        config(['acara.peran' => 'mt', 'acara.konfirmasi' => false]);
+        Acara::query()->update(['peran' => 'mt', 'konfirmasi' => false]);
         $this->peserta(['pengirim' => 'uji', 'peran' => 'mt', 'kelompok_id' => $this->kelompok->id]);
         $this->actingAs($this->akun('super_admin'))->getJson('/api/acara/rekap')->assertOk()
             ->assertJsonPath('data.acara.konfirmasi', false)

@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Acara;
 use App\Models\Daerah;
 use App\Models\Desa;
 use App\Models\Kelompok;
 use App\Models\Setting;
 use App\Support\AbsenAcaraWa;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -19,7 +21,9 @@ class AcaraUjiCommandTest extends TestCase
     {
         parent::setUp();
         config(['services.wa.gateway_url' => 'https://wa.test', 'services.wa.device_api_key' => 'uji', 'services.wa.healthcheck_target' => 'bot-uji']);
-        $daerah = Daerah::create(['nama' => AbsenAcaraWa::acara()['daerah']]);
+        $this->travelTo(Carbon::parse('2026-12-19 07:30', 'Asia/Jakarta'));
+        $daerah = Daerah::create(['nama' => 'Kediri Selatan 1']);
+        Acara::where('kode', 'pengajian-mt-2026-12-19')->update(['daerah_id' => $daerah->id]);
         $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Uji']);
         Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Uji']);
         Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');

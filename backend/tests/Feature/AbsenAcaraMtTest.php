@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Acara;
 use App\Models\Daerah;
 use App\Models\Desa;
 use App\Models\Kelompok;
@@ -43,6 +44,7 @@ class AbsenAcaraMtTest extends TestCase
     {
         Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
         $daerah = Daerah::create(['nama' => 'Kediri Selatan 1']);
+        Acara::where('kode', 'pengajian-mt-2026-12-19')->update(['daerah_id' => $daerah->id]);
         $desa = Desa::create(['daerah_id' => $daerah->id, 'nama' => 'Desa Uji']);
         Kelompok::create(['desa_id' => $desa->id, 'nama' => 'Kelompok Uji']);
 

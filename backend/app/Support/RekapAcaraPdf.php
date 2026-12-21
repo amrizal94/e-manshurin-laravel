@@ -11,9 +11,12 @@ use Throwable;
 
 class RekapAcaraPdf
 {
-    public static function tersedia(): bool
+    public static function tersedia(?string $kode = null): bool
     {
-        $acara = AbsenAcaraWa::acara();
+        $acara = AbsenAcaraWa::acara($kode);
+        if ($acara === null) {
+            return false;
+        }
         $zona = config('app.zona_lokal');
         $hari = now($zona)->toDateString();
         $akhir = Carbon::parse($acara['tanggal'], $zona)->addDays(7)->toDateString();
@@ -21,16 +24,16 @@ class RekapAcaraPdf
         return $hari >= $acara['konfirmasi_mulai'] && $hari <= $akhir;
     }
 
-    public function tampilan(Carbon $dibuat): View
+    public function tampilan(Carbon $dibuat, ?string $kode = null): View
     {
-        $data = RekapAcara::data();
+        $data = RekapAcara::data(kode: $kode);
         $kelompok = $data['kelompok'];
-        $acara = AbsenAcaraWa::acara();
-        $kolom = RekapAcara::slot();
+        $acara = $data['acara'];
+        $kolom = RekapAcara::slot($acara);
         $slot = array_keys($kolom);
         // Daftar hadir baru dibuka pukul hadir_mulai; sebelumnya "lengkap" = semua slot terkonfirmasi.
-        $hariAcara = $dibuat->toDateString() > $data['acara']['tanggal']
-            || ($dibuat->toDateString() === $data['acara']['tanggal'] && $dibuat->format('H:i') >= $acara['hadir_mulai']);
+        $hariAcara = $acara !== null && ($dibuat->toDateString() > $acara['tanggal']
+            || ($dibuat->toDateString() === $acara['tanggal'] && $dibuat->format('H:i') >= $acara['hadir_mulai']));
         $perDesa = $kelompok->map(function (array $baris) use ($slot, $hariAcara) {
             $slotHadir = 0;
             $slotTerisi = 0;
@@ -61,8 +64,9 @@ class RekapAcaraPdf
         }
 
         return view('pdf.rekap-absensi', [
-            'nama' => $data['acara']['nama'],
-            'tanggal' => Carbon::parse($data['acara']['tanggal'])->locale('id')->translatedFormat('l, j F Y'),
+            'nama' => $acara['nama'] ?? 'Belum ada acara',
+            'tanggal' => $acara ? Carbon::parse($acara['tanggal'])->locale('id')->translatedFormat('l, j F Y') : '',
+            'acara' => $acara,
             'dibuat' => $dibuat->copy()->locale('id')->translatedFormat('j M Y H:i').' WIB',
             'zona' => $dibuat->getTimezone()->getName(),
             'ringkasan' => $ringkasan,
@@ -72,11 +76,11 @@ class RekapAcaraPdf
         ]);
     }
 
-    public function kirim(string $target, string $kunci, string $token): void
+    public function kirim(string $target, string $kunci, string $token, ?string $kode = null): void
     {
         try {
             $dibuat = now(config('app.zona_lokal'));
-            $view = $this->tampilan($dibuat);
+            $view = $this->tampilan($dibuat, $kode);
             $data = $view->getData();
             $pdf = new Dompdf(new Options(['isRemoteEnabled' => false, 'fontCache' => storage_path('framework/cache')]));
             $pdf->setPaper('A4', 'portrait');
@@ -90,7 +94,7 @@ class RekapAcaraPdf
             });
             $caption = collect($data['ringkasan'])->map(fn ($angka, $label) => "{$label} {$angka}")->implode(' · ');
 
-            $tanggal = strtolower(Carbon::parse(AbsenAcaraWa::acara()['tanggal'])->locale('id')->translatedFormat('jM'));
+            $tanggal = $data['acara'] ? strtolower(Carbon::parse($data['acara']['tanggal'])->locale('id')->translatedFormat('jM')) : 'kosong';
             if (WaGateway::kirimDokumen($target, $pdf->output(), 'rekap-absensi-'.$tanggal.'-'.$dibuat->format('Hi').'.pdf', $caption)) {
                 return;
             }

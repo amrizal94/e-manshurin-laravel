@@ -23,6 +23,11 @@ class AcaraUji extends Command
     {
         $awal = Carbon::getTestNow();
         $acara = AbsenAcaraWa::acara();
+        if ($acara === null) {
+            $this->error('Belum ada acara.');
+
+            return self::FAILURE;
+        }
         $zona = config('app.zona_lokal');
         $peserta = PesertaAcara::where('pengirim', self::PENGIRIM);
 
@@ -53,7 +58,7 @@ class AcaraUji extends Command
             return $this->option('pdf') ? $this->kirimPdf($pdf) : self::SUCCESS;
         } finally {
             Carbon::setTestNow($awal);
-            Cache::forget('wa:acara:'.hash_hmac('sha256', self::PENGIRIM, config('app.key')));
+            Cache::forget('wa:acara:'.$acara['kode'].':'.hash_hmac('sha256', self::PENGIRIM, config('app.key')));
             $this->line('Peserta uji dihapus: '.$peserta->delete());
         }
     }
@@ -68,6 +73,9 @@ class AcaraUji extends Command
                 return true;
             }
             if (str_contains($pesan, '*lokasi*')) {
+                if ($acara['lokasi'] === null) {
+                    return false;
+                }
                 [$lat, $lng] = $acara['lokasi'];
                 $this->line((string) $bot->lokasi(self::PENGIRIM, $lat + 0.06, $lng));
                 $pesan = $bot->lokasi(self::PENGIRIM, $lat, $lng);
