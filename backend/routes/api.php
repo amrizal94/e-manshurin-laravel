@@ -35,6 +35,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Master struktur: hanya super admin & admin
     Route::middleware('role:super_admin|admin')->group(function () {
+        Route::get('/acara', [AcaraController::class, 'index']);
         Route::get('/acara/rekap', [AcaraController::class, 'rekap']);
         Route::get('/acara/ekspor', [AcaraController::class, 'ekspor']);
         Route::apiResource('daerahs', DaerahController::class)->except('show');
@@ -120,6 +121,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Log aktivitas: audit trail, hanya super admin (data lintas seluruh wilayah)
     Route::middleware('role:super_admin')->group(function () {
+        Route::post('/acara', [AcaraController::class, 'store']);
+        Route::patch('/acara/{acara:kode}', [AcaraController::class, 'update']);
+        Route::get('/acara/titik', [AcaraController::class, 'titik']);
         Route::get('/activity-logs', [ActivityLogController::class, 'index']);
     });
 });

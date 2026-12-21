@@ -1,13 +1,14 @@
 export const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
-export interface ApiResponse<T> {
+export interface ApiResponse<T, M = unknown> {
   success: boolean;
   message: string;
   data: T;
+  meta?: M;
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public errors?: Record<string, string[]>) {
     super(message);
   }
 }
@@ -43,10 +44,10 @@ export async function unduh(path: string, namaFile?: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export async function api<T = unknown>(
+export async function api<T = unknown, M = unknown>(
   path: string,
   opts: RequestInit = {}
-): Promise<ApiResponse<T>> {
+): Promise<ApiResponse<T, M>> {
   const token =
     typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
@@ -69,10 +70,10 @@ export async function api<T = unknown>(
     }
   }
 
-  const json = (await res.json().catch(() => null)) as ApiResponse<T> | null;
+  const json = (await res.json().catch(() => null)) as (ApiResponse<T, M> & { errors?: Record<string, string[]> }) | null;
 
   if (!res.ok || !json || json.success === false) {
-    throw new ApiError(json?.message ?? `HTTP ${res.status}`, res.status);
+    throw new ApiError(json?.message ?? `HTTP ${res.status}`, res.status, json?.errors);
   }
 
   return json;
