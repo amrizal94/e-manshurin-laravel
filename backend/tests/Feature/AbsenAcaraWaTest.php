@@ -15,6 +15,7 @@ use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AbsenAcaraWaTest extends TestCase
@@ -275,13 +276,89 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertDatabaseCount('peserta_acaras', 0);
     }
 
+    public static function jalurDiamAcara(): iterable
+    {
+        $isian = 'Lokasi diterima, tapi isian belum selesai. Balas pertanyaan terakhir dulu, lalu kirim lokasi lagi 🙏';
+        $dibuka = 'Daftar hadir dibuka pukul 19.30 WIB, kirim *HADIR* lalu lokasi saat itu 🙏';
+        $lokasi = "📍 Satu langkah lagi: kirim *lokasi* Bapak/Ibu saat ini.\n"
+            .'Tekan 📎 (atau +) > *Lokasi* > *Kirim lokasi Anda saat ini*.';
+        $sebelum = '2026-12-15 20:00';
+        $konfirmasi = '2026-12-16 19:29';
+        $hadir = '2026-12-16 19:30';
+        $sesudah = '2026-12-17 00:00';
+
+        foreach (['nama', 'peran', 'desa', 'kelompok'] as $langkah) {
+            foreach ([$sebelum, $konfirmasi, $hadir] as $waktu) {
+                yield "location {$langkah} {$waktu}" => ['location', $langkah, $waktu, $isian];
+            }
+        }
+        yield 'lokasi hari sebelumnya' => ['location', null, $sebelum, 'Diabaikan'];
+        yield 'lokasi sebelum buka' => ['location', null, $konfirmasi, $dibuka];
+        yield 'lokasi sudah konfirmasi sebelum buka' => ['location', 'sudah', $konfirmasi, $dibuka];
+        yield 'lokasi saklar mati' => ['location', null, $hadir, 'Untuk daftar hadir, kirim kata *HADIR* 🙏', false];
+        yield 'lokasi tanpa peserta' => ['location', null, $hadir, 'Untuk daftar hadir, kirim kata *HADIR* dulu, lalu kirim lokasi 🙏'];
+        yield 'lokasi sudah hadir' => ['location', 'sudah', $hadir, 'Diabaikan', true, true];
+        yield 'lokasi sudah hadir saklar mati' => ['location', 'sudah', $hadir, 'Diabaikan', false, true];
+        yield 'lokasi hari sesudah' => ['location', 'nama', $sesudah, 'Diabaikan'];
+        yield 'lokasi pengirim kosong' => ['location', null, $hadir, 'Diabaikan', true, false, '', ''];
+
+        foreach (['image', 'video', 'audio', 'ptt', 'document', 'unknown'] as $jenis) {
+            yield "{$jenis} menunggu lokasi" => [$jenis, 'lokasi', $hadir, $lokasi];
+            foreach ([null, 'nama', 'peran', 'desa', 'kelompok', 'sudah', 'cek'] as $langkah) {
+                yield "{$jenis} langkah {$langkah}" => [$jenis, $langkah, $hadir, 'Diabaikan'];
+            }
+        }
+        yield 'media hari sesudah' => ['image', 'lokasi', $sesudah, 'Diabaikan'];
+        yield 'stiker menunggu lokasi' => ['sticker', 'lokasi', $hadir, 'Diabaikan'];
+        yield 'stiker tanpa sesi' => ['sticker', null, $hadir, 'Diabaikan'];
+        yield 'teks terima kasih' => ['text', null, $hadir, 'Diabaikan', true, false, 'terima kasih'];
+        yield 'teks salam' => ['text', null, $hadir, 'Diabaikan', true, false, 'Assalamualaikum'];
+        yield 'teks sudah' => ['text', 'sudah', $hadir, 'Diabaikan', true, false, 'sudah'];
+        yield 'teks singkat lain' => ['text', 'sudah', $hadir, 'Diabaikan', true, false, 'Test'];
+        yield 'teks bebas' => ['text', 'sudah', $hadir, AbsenAcaraWa::PESAN_BEBAS, true, false, 'Mohon ganti nama peserta'];
+        yield 'teks hari sesudah' => ['text', 'nama', $sesudah, 'Diabaikan', true, false, 'HADIR'];
+        yield 'teks pengirim kosong' => ['text', null, $hadir, 'Diabaikan', true, false, 'HADIR', ''];
+    }
+
+    #[DataProvider('jalurDiamAcara')]
+    public function test_jalur_diam_bot_acara(string $jenis, ?string $langkah, string $waktu, string $harapan, bool $saklar = true,
+        bool $sudahHadir = false, string $pesan = '', string $pengirim = self::NOMOR): void
+    {
+        $this->travelTo(Carbon::parse($waktu, 'Asia/Jakarta'));
+        Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, $saklar ? '1' : '0');
+        if ($langkah !== null) {
+            Cache::put('wa:acara:'.hash_hmac('sha256', $pengirim, config('app.key')), ['langkah' => $langkah], 10800);
+        }
+        if ($sudahHadir) {
+            PesertaAcara::create(['acara' => config('acara.kode'), 'pengirim' => $pengirim, 'nama' => 'Budi Santoso', 'peran' => 'ppg', 'hadir_at' => now()]);
+        }
+        $payload = ['type' => $jenis, 'from' => $pengirim] + ($jenis === 'location' ? self::LOKASI_DEKAT : []);
+        $balasan = $this->kirim($pesan, $payload);
+        if ($harapan === 'Diabaikan') {
+            $this->assertSame($jenis === 'text' && $pengirim !== '' ? 'Kirim panduan format' : 'Diabaikan', $balasan);
+            Http::assertNothingSent();
+        } else {
+            $this->assertSame($harapan, $balasan);
+            Http::assertSentCount(1);
+            Http::assertSent(fn ($r) => $r['target'] === $pengirim && $r['message'] === $harapan);
+            if ($harapan === AbsenAcaraWa::PESAN_BEBAS) {
+                $this->assertSame('Kirim panduan format', $this->kirim($pesan, $payload));
+                Http::assertSentCount(1);
+            }
+        }
+        $this->assertDatabaseCount('peserta_acaras', $sudahHadir ? 1 : 0);
+    }
+
     public function test_lokasi_tanpa_hadir_diproses_untuk_peserta_terkonfirmasi(): void
     {
         Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
         $this->kirim('HADIR');
         $this->kirim('Budi Santoso');
         $this->kirim('4');
-        $this->assertSame('Diabaikan', $this->kirim('', self::LOKASI_DEKAT)); // sebelum jam hadir: diam
+        $this->assertSame('Diabaikan', $this->kirim('', self::LOKASI_DEKAT)); // hari sebelum acara: diam
+
+        $this->travelTo(Carbon::parse('2026-12-16 12:29:00', 'UTC'));
+        $this->assertSame('Daftar hadir dibuka pukul 19.30 WIB, kirim *HADIR* lalu lokasi saat itu 🙏', $this->kirim('', self::LOKASI_DEKAT));
 
         $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
         $this->assertStringContainsString('dari tempat acara (batas 200 m)', $this->kirim('', self::LOKASI_JAUH));
@@ -292,6 +369,20 @@ class AbsenAcaraWaTest extends TestCase
 
         $this->assertStringContainsString('kirim kata *HADIR* dulu', $this->kirim('', self::LOKASI_DEKAT + ['from' => '628000000009']));
         $this->assertDatabaseCount('peserta_acaras', 1);
+    }
+
+    public function test_media_menunggu_lokasi_mendahului_bantuan_bot_laporan(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Setting::set(AbsenAcaraWa::SAKLAR_LOKASI, '1');
+        $this->travelTo(Carbon::parse('2026-12-16 13:00:00', 'UTC'));
+        $this->kirim('HADIR');
+        $this->kirim('Budi Santoso');
+        $lokasi = $this->kirim('4');
+        $this->assertSame($lokasi, $this->kirim('', ['type' => 'image']));
+        $this->assertSame($lokasi, $this->kirim('', ['type' => 'unknown']));
+        $this->assertStringContainsString('Kehadiran tercatat', $this->kirim('', self::LOKASI_DEKAT));
+        $this->assertSame('Diabaikan', $this->kirim('', ['type' => 'image']));
     }
 
     public function test_saklar_lokasi_menahan_daftar_hadir_sampai_lokasi_di_area(): void

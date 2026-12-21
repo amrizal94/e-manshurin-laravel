@@ -42,6 +42,18 @@ class WaController extends Controller
         ."2. Video 29 karakter\nhttps://s.id/video29k\n\n"
         ."3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik";
 
+    private const BELUM_TERDAFTAR = "Halo, nomor ini belum terdaftar sebagai koordinator kelompok 🙏\n"
+        ."Kode daftar berisi 6 huruf/angka yang dibagikan pengurus desa (tiap kelompok berbeda).\n"
+        ."Sesudah terdaftar nanti, cukup ketik *menu*.\n\n"
+        .'Silakan kirim *daftar KODE* untuk mendaftar (contoh: *daftar AB23CD*).';
+
+    private const BANTUAN = "Halo 🙏 Pesan ini belum dikenali. Foto/berkas tidak dibaca bot, laporan diisi lewat *menu*.\n"
+        ."- *izin nama alasan* = izin tidak hadir pengajian (contoh: *izin Budi Santoso sakit*)\n"
+        ."- *daftar KODE* = mendaftar sebagai koordinator kelompok\n"
+        ."- *menu* = laporan bulanan & munaqosah (khusus koordinator terdaftar)\n"
+        ."- *materi* = link materi sosialisasi munaqosah\n"
+        .'Silakan ketik salah satu pilihan di atas ya.';
+
     /**
      * Webhook dari WA Gateway (D:\Projects\wa) — event "message.received".
      */
@@ -56,8 +68,15 @@ class WaController extends Controller
 
         $dari = $data['from'] ?? null;
         $jenis = $data['type'] ?? 'text';
-        if ($data['event'] !== 'message.received' || ! $dari || ! in_array($jenis, ['text', 'location'], true)
+        if ($data['event'] !== 'message.received' || ! $dari || ! in_array($jenis, ['text', 'location', 'image', 'video', 'audio', 'ptt', 'document', 'unknown'], true)
             || filled($request->input('group'))) {
+            return response()->json(['success' => true, 'message' => 'Diabaikan']);
+        }
+
+        $nomor = NomorWa::idPengirim($dari);
+        $media = ! in_array($jenis, ['text', 'location'], true);
+        $menungguLokasi = $media && $acara->menungguLokasi($nomor);
+        if ($media && ! $menungguLokasi && ($jenis === 'unknown' || ! $this->botAktif() || AbsenAcaraWa::hariAcara())) {
             return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
 
@@ -67,12 +86,17 @@ class WaController extends Controller
             return response()->json(['success' => true, 'message' => 'Diabaikan']);
         }
 
-        // Pesan lokasi hanya untuk daftar hadir acara (filter lokasi).
-        if ($jenis === 'location') {
-            $lat = $request->input('lat');
-            $lng = $request->input('lng');
-            $balasan = is_numeric($lat) && is_numeric($lng)
-                ? $acara->lokasi(NomorWa::idPengirim($dari), (float) $lat, (float) $lng) : null;
+        if ($jenis !== 'text') {
+            if ($jenis === 'location') {
+                $lat = $request->input('lat');
+                $lng = $request->input('lng');
+                $balasan = is_numeric($lat) && is_numeric($lng)
+                    ? $acara->lokasi($nomor, (float) $lat, (float) $lng) : null;
+            } elseif ($menungguLokasi) {
+                $balasan = $acara->tanyaLokasi();
+            } else {
+                $balasan = $this->bantuan($nomor);
+            }
             if ($balasan === null) {
                 return response()->json(['success' => true, 'message' => 'Diabaikan']);
             }
@@ -95,30 +119,46 @@ class WaController extends Controller
 
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
             $balasan = $this->prosesIzin(trim($m[1]), $dari);
-        } elseif (($balasan = $acara->balas(NomorWa::idPengirim($dari), $pesan)) !== null) {
+        } elseif (($balasan = $acara->balas($nomor, $pesan)) !== null) {
             // Balasan acara sudah siap dikirim ke pengirim asli.
         } else {
-            $nomor = NomorWa::idPengirim($dari);
             // Saklar bot mati = persis seperti sebelum fitur ini: tanpa daftar KODE, tanpa baris tambahan.
-            $botAktif = Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1';
-            if ($botAktif && preg_match('/^daftar(?:\s+(.*))?$/isD', $pesan, $m)) {
-                $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1] ?? '')));
+            $botAktif = $this->botAktif();
+            if ($botAktif && preg_match('/^daftar\b\s*[:\-]?\s*(.*)$/isD', $pesan, $m)) {
+                $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1])));
             } elseif ($botAktif && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
                 $balasan = $bot->balas($koordinator, $pesan);
-            } elseif ($botAktif && preg_match('/^(lapor|menu)$/iD', $pesan)) {
-                // 16 Des gladi: pengurus PPG mengetik Lapor sebelum daftar dan didiamkan bot.
-                $balasan = 'Nomor ini belum terdaftar untuk laporan bulanan. Kirim: daftar KODE (kode kelompok dari pengurus) 🙏';
+            } elseif ($botAktif && preg_match('/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/D', $pesan)) {
+                $balasan = $this->daftarKoordinator($nomor, strtoupper($pesan));
+            } elseif ($botAktif && preg_match('/^(lapor|laporan|menu|kode)$/iD', $pesan)) {
+                $balasan = self::BELUM_TERDAFTAR;
             } elseif (($balasan = $acara->pesanBebas($nomor, $pesan)) === null) {
-                // Dibisukan sementara atas permintaan pengguna (13 Des 2026, uji acara): panduan tak dikirim.
-                // $this->balas($dari, self::FORMAT_BANTUAN.($botAktif ? "\nKoordinator kelompok? Kirim: daftar KODE" : ''));
-
-                return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
+                $balasan = $botAktif && ! AbsenAcaraWa::hanyaSalam($pesan) ? $this->bantuan($nomor) : null;
+                if ($balasan === null) {
+                    return response()->json(['success' => true, 'message' => 'Kirim panduan format']);
+                }
             }
         }
 
         $this->balas($dari, $balasan);
 
         return response()->json(['success' => true, 'message' => $balasan]);
+    }
+
+    private function botAktif(): bool
+    {
+        return Setting::get(Setting::BOT_WA_AKTIF, Setting::BAWAAN[Setting::BOT_WA_AKTIF]) === '1';
+    }
+
+    private function bantuan(string $nomor): ?string
+    {
+        $lokal = now(config('app.zona_lokal'));
+        if ($nomor === '' || AbsenAcaraWa::hariAcara()
+            || ! Cache::add('wa:bantuan:'.hash_hmac('sha256', $nomor, config('app.key')), true, $lokal->endOfDay())) {
+            return null;
+        }
+
+        return self::BANTUAN;
     }
 
     private function rekapAcara(string $dari): JsonResponse

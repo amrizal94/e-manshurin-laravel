@@ -243,14 +243,13 @@ class BotLaporanWaTest extends TestCase
     {
         $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');
         foreach (['menu', 'Lapor'] as $pesan) {
-            $this->assertStringContainsString('belum terdaftar untuk laporan bulanan. Kirim: daftar KODE', $this->kirim($pesan));
+            $this->assertStringContainsString('belum terdaftar sebagai koordinator kelompok', $this->kirim($pesan));
         }
         Http::assertSentCount(2);
-        foreach (['1', 'batal'] as $pesan) {
-            $this->assertSame('Kirim panduan format', $this->kirim($pesan));
-        }
+        $this->assertSame('Kirim panduan format', $this->kirim('1')); // tanpa huruf = diam
+        $this->assertStringContainsString('Pesan ini belum dikenali', $this->kirim('batal'));
 
-        Http::assertSentCount(2); // panduan umum tetap dibisukan
+        Http::assertSentCount(3); // bantuan umum sekali per nomor per hari (U31)
     }
 
     public function test_saklar_bot_mati_membalas_persis_seperti_sebelum_fitur_ada(): void

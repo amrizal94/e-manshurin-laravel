@@ -8,6 +8,7 @@ use App\Models\Desa;
 use App\Models\Jamaah;
 use App\Models\Kegiatan;
 use App\Models\Kelompok;
+use App\Models\KoordinatorWa;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -20,6 +21,18 @@ class WaApiTest extends TestCase
     use RefreshDatabase;
 
     private const SECRET = 'device-api-key-test';
+
+    private const BELUM_TERDAFTAR = "Halo, nomor ini belum terdaftar sebagai koordinator kelompok 🙏\n"
+        ."Kode daftar berisi 6 huruf/angka yang dibagikan pengurus desa (tiap kelompok berbeda).\n"
+        ."Sesudah terdaftar nanti, cukup ketik *menu*.\n\n"
+        .'Silakan kirim *daftar KODE* untuk mendaftar (contoh: *daftar AB23CD*).';
+
+    private const BANTUAN = "Halo 🙏 Pesan ini belum dikenali. Foto/berkas tidak dibaca bot, laporan diisi lewat *menu*.\n"
+        ."- *izin nama alasan* = izin tidak hadir pengajian (contoh: *izin Budi Santoso sakit*)\n"
+        ."- *daftar KODE* = mendaftar sebagai koordinator kelompok\n"
+        ."- *menu* = laporan bulanan & munaqosah (khusus koordinator terdaftar)\n"
+        ."- *materi* = link materi sosialisasi munaqosah\n"
+        .'Silakan ketik salah satu pilihan di atas ya.';
 
     private Kelompok $kelompok;
     private Jamaah $jamaah;
@@ -89,6 +102,107 @@ class WaApiTest extends TestCase
 
         $this->assertSame(0, Absensi::count());
         Http::assertNothingSent(); // panduan dibisukan sementara
+    }
+
+    public function test_nomor_belum_terdaftar_diberi_petunjuk_kode(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+
+        foreach (['lapor', 'laporan', 'menu', 'kode', 'KODE'] as $pesan) {
+            $this->kirimWebhook($this->payloadIzin($pesan))->assertOk()->assertJson(['message' => self::BELUM_TERDAFTAR]);
+        }
+        Http::assertSentCount(5);
+        Http::assertSent(fn ($r) => $r['target'] === '6281234567890' && $r['message'] === self::BELUM_TERDAFTAR);
+    }
+
+    public function test_daftar_menerima_pemisah_dan_kode_saja(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        $this->kelompok->forceFill(['kode_daftar' => 'YL7H2E'])->save();
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+
+        foreach (['daftar YL7H2E', 'DAFTAR:YL7H2E', 'daftar: yl7h2e', 'daftar - YL7H2E', 'yl7h2e'] as $i => $pesan) {
+            $nomor = '628123456789'.$i;
+            $balasan = '✅ Nomor ini terdaftar sebagai koordinator *Kelompok 1*. Ketik *menu* untuk mulai.';
+            $this->kirimWebhook(['from' => $nomor] + $this->payloadIzin($pesan))->assertOk()->assertJson(['message' => $balasan]);
+            $this->assertDatabaseHas('koordinator_was', ['kelompok_id' => $this->kelompok->id, 'no_hp' => $nomor]);
+            Http::assertSent(fn ($r) => $r['target'] === $nomor && $r['message'] === $balasan);
+        }
+        $this->assertDatabaseCount('koordinator_was', 5);
+        Http::assertSentCount(5);
+    }
+
+    public function test_kode_saja_harus_campuran_huruf_angka_dan_nomor_belum_terdaftar(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+        $this->kelompok->forceFill(['kode_daftar' => 'ABCDEF'])->save();
+        $this->kirimWebhook($this->payloadIzin('ABCDEF'))->assertOk()->assertJson(['message' => self::BANTUAN]);
+        $this->kelompok->forceFill(['kode_daftar' => '123456'])->save();
+        $this->kirimWebhook($this->payloadIzin('123456'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
+        $this->assertDatabaseCount('koordinator_was', 0);
+        $this->kelompok->forceFill(['kode_daftar' => 'YL7H2E'])->save();
+        KoordinatorWa::create(['kelompok_id' => $this->kelompok->id, 'no_hp' => '6281234567890', 'nama' => 'Koordinator Uji']);
+        $balasan = $this->kirimWebhook($this->payloadIzin('YL7H2E'))->assertOk()->json('message');
+        $this->assertStringContainsString('Balas angka:', $balasan);
+        $this->assertDatabaseCount('koordinator_was', 1);
+    }
+
+    public function test_bantuan_sekali_per_nomor_per_hari_lokal_untuk_teks_dan_media(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        config(['app.zona_lokal' => 'Asia/Jakarta', 'acara.tanggal' => '2026-07-20']);
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+        $this->travelTo(Carbon::parse('2026-07-21 23:59', 'Asia/Jakarta'));
+        $this->kirimWebhook($this->payloadIzin('Soal'))->assertOk()->assertJson(['message' => self::BANTUAN]);
+        $this->kirimWebhook($this->payloadIzin('Test'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
+        $this->kirimWebhook(['type' => 'image'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r['target'] === '6281234567890' && $r['message'] === self::BANTUAN);
+
+        $this->kirimWebhook(['from' => '6281234567891'] + $this->payloadIzin('Soal'))->assertOk()->assertJson(['message' => self::BANTUAN]);
+        Http::assertSentCount(2);
+        $this->travelTo(Carbon::parse('2026-07-22 00:00', 'Asia/Jakarta'));
+        $this->kirimWebhook(['type' => 'image'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => self::BANTUAN]);
+        $this->kirimWebhook($this->payloadIzin('Test'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
+        Http::assertSentCount(3);
+    }
+
+    public function test_salam_dan_media_yang_diabaikan_tidak_menghabiskan_jatah_bantuan(): void
+    {
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        config(['acara.tanggal' => '2026-07-20']);
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+        foreach (['terima kasih', 'Assalamualaikum', 'aamiin, jazakallah', 'ok siap nggih 🙏'] as $pesan) {
+            $this->kirimWebhook($this->payloadIzin($pesan))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
+        }
+        foreach (['sticker', 'unknown'] as $jenis) {
+            $this->kirimWebhook(['type' => $jenis] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
+        }
+        $this->kirimWebhook(['type' => 'image', 'group' => 'grup-uji'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
+        Http::assertNothingSent();
+        foreach (['image', 'video', 'document', 'audio', 'ptt'] as $i => $jenis) {
+            $this->kirimWebhook(['type' => $jenis, 'from' => '628123456789'.$i] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => self::BANTUAN]);
+        }
+        Http::assertSentCount(5);
+        Http::assertSent(fn ($r) => $r['message'] === self::BANTUAN);
+    }
+
+    public function test_bantuan_diam_saat_saklar_mati_atau_hari_acara(): void
+    {
+        Http::fake(['*/api/send' => Http::response(['success' => true])]);
+        config(['app.zona_lokal' => 'Asia/Jakarta', 'acara.tanggal' => '2026-07-20']);
+        Setting::set(Setting::BOT_WA_AKTIF, '0');
+        $this->kirimWebhook($this->payloadIzin('Soal'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
+        $this->kirimWebhook(['type' => 'image', 'message_id' => 'media-diabaikan'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        config(['acara.tanggal' => '2026-07-21']);
+        $this->kirimWebhook($this->payloadIzin('Soal'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
+        $this->kirimWebhook(['type' => 'image'] + $this->payloadIzin(''))->assertOk()->assertJson(['message' => 'Diabaikan']);
+        Http::assertNothingSent();
+        $this->kirimWebhook(['message_id' => 'media-diabaikan'] + $this->payloadIzin('materi'))->assertOk();
+        Http::assertSentCount(1);
     }
 
     public function test_kata_kunci_materi_dibalas_menu_tiga_link(): void
