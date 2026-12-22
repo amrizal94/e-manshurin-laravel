@@ -34,6 +34,15 @@ class KoordinatorWaController extends Controller
         return $this->ok($this->tambah($kelompok, $request->only('no_hp', 'nama')), 201);
     }
 
+    public function update(Request $request, Kelompok $kelompok, int $koordinator): JsonResponse
+    {
+        $this->pastikanCakupan($request, $kelompok);
+        $orang = KoordinatorWa::where('kelompok_id', $kelompok->id)->findOrFail($koordinator);
+        $orang->update($request->validate(['nama' => ['required', 'string', 'max:255']]));
+
+        return $this->ok($orang);
+    }
+
     public function destroy(Request $request, Kelompok $kelompok, int $koordinator): JsonResponse
     {
         $this->pastikanCakupan($request, $kelompok);

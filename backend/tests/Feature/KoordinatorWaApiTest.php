@@ -60,6 +60,22 @@ class KoordinatorWaApiTest extends TestCase
         $this->assertDatabaseCount('koordinator_was', 1);
     }
 
+    public function test_ubah_nama_hanya_mengubah_nama_dalam_cakupan(): void
+    {
+        $id = $this->tambah($this->kelompok, '081200000001')->assertCreated()->json('data.id');
+        $url = $this->url($this->kelompok)."/{$id}";
+        $data = ['nama' => 'Nama Baru', 'no_hp' => '081200000002'];
+        $this->patchJson($url, $data)->assertOk()->assertJsonPath('data.nama', 'Nama Baru');
+        $this->patchJson($url, ['nama' => ''])->assertUnprocessable()->assertJsonValidationErrors('nama');
+        $this->patchJson($this->url($this->lain)."/{$id}", $data)->assertNotFound();
+
+        $this->masuk(['kelompok_id' => $this->lain->id]);
+        $this->patchJson($url, $data)->assertForbidden();
+        $this->masuk(['kelompok_id' => $this->kelompok->id], 'absensi');
+        $this->patchJson($url, $data)->assertForbidden();
+        $this->assertDatabaseHas('koordinator_was', ['id' => $id, 'nama' => 'Nama Baru', 'no_hp' => '6281200000001']);
+    }
+
     public function test_akses_mengikuti_peran_dan_cakupan_kelompok(): void
     {
         $this->masuk(['kelompok_id' => $this->kelompok->id]);

@@ -43,6 +43,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/koordinator-wa/tempel', [KoordinatorWaController::class, 'tempel']);
         Route::get('/kelompoks/{kelompok}/koordinator-wa', [KoordinatorWaController::class, 'index']);
         Route::post('/kelompoks/{kelompok}/koordinator-wa', [KoordinatorWaController::class, 'store']);
+        Route::patch('/kelompoks/{kelompok}/koordinator-wa/{koordinator}', [KoordinatorWaController::class, 'update'])->whereNumber('koordinator');
         Route::delete('/kelompoks/{kelompok}/koordinator-wa/{koordinator}', [KoordinatorWaController::class, 'destroy'])->whereNumber('koordinator');
         Route::post('/kelompoks/{kelompok}/kode-daftar', [KoordinatorWaController::class, 'buatKode']);
         Route::apiResource('kelompoks', KelompokController::class)->except(['show', 'index']);

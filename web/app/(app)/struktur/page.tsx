@@ -11,7 +11,7 @@ interface Kelompok { id: number; nama: string; desa_id: number; desa?: { nama: s
 
 type Level = "daerah" | "desa" | "kelompok";
 
-interface KoordinatorWa { id: number; nama: string; no_hp: string }
+interface KoordinatorWa { id: number; nama: string; no_hp: string; created_at: string | null }
 interface DaftarWa {
   koordinator: KoordinatorWa[];
   kode_daftar: string | null;
@@ -21,6 +21,13 @@ interface HasilTempel { masuk: number; gagal: { baris: number; pesan: string }[]
 
 const inputWa = "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-emerald-500 focus:outline-none";
 const tombolWa = "rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50";
+
+function waktuDaftar(tanggal: string | null) {
+  if (!tanggal) return "Waktu daftar tidak tersedia";
+  return `Terdaftar ${new Date(tanggal).toLocaleString("id-ID", {
+    dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Jakarta",
+  })} WIB`;
+}
 
 function PanelKoordinatorWa({ kelompok, tutup }: { kelompok: Kelompok; tutup: () => void }) {
   const tanya = useKonfirmasi();
@@ -81,13 +88,20 @@ function PanelKoordinatorWa({ kelompok, tutup }: { kelompok: Kelompok; tutup: ()
             <ul className="divide-y divide-gray-100">
               {daftar.koordinator.map((orang) => (
                 <li key={orang.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0 break-words">
+                  <div className="min-w-0 flex-1 break-words">
                     <p className="font-medium">{orang.nama}</p>
                     <p className="text-gray-600">{orang.no_hp}</p>
+                    <p className="text-xs text-gray-500">{waktuDaftar(orang.created_at)}</p>
                   </div>
+                  <button type="button" disabled={sibuk} className="shrink-0 text-xs text-emerald-700 hover:underline"
+                    onClick={() => {
+                      const nama = prompt("Nama baru:", orang.nama)?.trim();
+                      if (!nama || nama === orang.nama) return;
+                      void jalankan(() => api(`${url}/${orang.id}`, { method: "PATCH", body: JSON.stringify({ nama }) }));
+                    }}>Ubah nama</button>
                   <button type="button" disabled={sibuk} className="shrink-0 text-xs text-red-600 hover:underline"
                     onClick={async () => {
-                      if (await tanya({ pesan: `Hapus koordinator “${orang.nama}”?`, bahaya: true })) {
+                      if (await tanya({ pesan: `Hapus koordinator “${orang.nama}”?`, keterangan: waktuDaftar(orang.created_at), bahaya: true })) {
                         void jalankan(() => api(`${url}/${orang.id}`, { method: "DELETE" }));
                       }
                     }}>Hapus</button>
@@ -180,6 +194,7 @@ export default function StrukturPage() {
   const [desas, setDesas] = useState<Desa[]>([]);
   const [kelompoks, setKelompoks] = useState<Kelompok[]>([]);
   const [kelompokWa, setKelompokWa] = useState<Kelompok | null>(null);
+  const [bolehHapusKelompok, setBolehHapusKelompok] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -206,6 +221,9 @@ export default function StrukturPage() {
         setDaerahs(a.data);
         setDesas(b.data);
         setKelompoks(c.data);
+        const user = JSON.parse(localStorage.getItem("user") ?? "null");
+        setBolehHapusKelompok(!!user && !user.desa_id && !user.kelompok_id &&
+          (!!user.daerah_id || user.roles?.some((role: { name: string }) => role.name === "super_admin")));
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -444,13 +462,13 @@ export default function StrukturPage() {
                             if (data) run(() => api(`/kelompoks/${k.id}`, { method: "PUT", body: JSON.stringify({ ...data, desa_id: k.desa_id }) }));
                           }}
                         >Edit</button>
-                        <button
+                        {bolehHapusKelompok && <button
                           className="text-xs text-red-400 hover:text-red-700"
                           onClick={async () => {
                       if (await tanya({ pesan: `Hapus kelompok "${k.nama}"?`, keterangan: "Jamaah di kelompok ini ikut terhapus.", bahaya: true }))
                         run(() => api(`/kelompoks/${k.id}`, { method: "DELETE" }));
                     }}
-                        >Hapus</button>
+                        >Hapus</button>}
                       </span>
                     </li>
                   ))}

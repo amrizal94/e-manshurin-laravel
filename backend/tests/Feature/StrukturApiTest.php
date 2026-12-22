@@ -119,6 +119,31 @@ class StrukturApiTest extends TestCase
         ])->assertForbidden();
     }
 
+    public function test_admin_desa_dan_kelompok_tidak_bisa_hapus_kelompok_sendiri(): void
+    {
+        foreach ([['desa_id' => $this->desa->id], ['kelompok_id' => $this->kelompok->id]] as $cakupan) {
+            $admin = User::factory()->create($cakupan);
+            $admin->assignRole('admin');
+            $this->actingAs($admin)->deleteJson("/api/kelompoks/{$this->kelompok->id}")->assertForbidden();
+            $this->assertModelExists($this->kelompok);
+        }
+    }
+
+    public function test_admin_daerah_hanya_bisa_hapus_kelompok_di_daerahnya(): void
+    {
+        $lain = Daerah::create(['nama' => 'Daerah Lain']);
+        $adminLain = User::factory()->create(['daerah_id' => $lain->id]);
+        $adminLain->assignRole('admin');
+        $url = "/api/kelompoks/{$this->kelompok->id}";
+        $this->actingAs($adminLain)->deleteJson($url)->assertForbidden();
+        $this->assertModelExists($this->kelompok);
+
+        $admin = User::factory()->create(['daerah_id' => $this->daerah->id]);
+        $admin->assignRole('admin');
+        $this->actingAs($admin)->deleteJson($url)->assertOk();
+        $this->assertModelMissing($this->kelompok);
+    }
+
     public function test_super_admin_bisa_kelola_semua_struktur(): void
     {
         $superAdmin = User::factory()->create();
@@ -128,5 +153,8 @@ class StrukturApiTest extends TestCase
             'desa_id' => $this->desa->id,
             'nama' => 'Kelompok Baru',
         ])->assertCreated();
+
+        $this->deleteJson("/api/kelompoks/{$this->kelompok->id}")->assertOk();
+        $this->assertModelMissing($this->kelompok);
     }
 }

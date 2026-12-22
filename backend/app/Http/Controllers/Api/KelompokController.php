@@ -56,7 +56,10 @@ class KelompokController extends Controller
 
     public function destroy(Request $request, Kelompok $kelompok): JsonResponse
     {
-        abort_unless($this->targetWithinScope($request->user(), ['kelompok_id' => $kelompok->id]), 403);
+        $user = $request->user();
+        abort_if($user->desa_id || $user->kelompok_id || (! $user->daerah_id && ! $user->hasRole('super_admin')),
+            403, 'Hanya super admin dan admin daerah yang dapat menghapus kelompok.');
+        abort_unless($this->targetWithinScope($user, ['kelompok_id' => $kelompok->id]), 403);
         $kelompok->delete();
 
         return response()->json(['success' => true, 'message' => 'Kelompok dihapus', 'data' => null]);
