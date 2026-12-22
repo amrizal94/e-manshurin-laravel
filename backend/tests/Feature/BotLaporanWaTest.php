@@ -66,6 +66,85 @@ class BotLaporanWaTest extends TestCase
         KoordinatorWa::create(['kelompok_id' => $this->kelompok->id, 'no_hp' => self::NOMOR, 'nama' => 'Koordinator Uji']);
     }
 
+    private function duaKelompok(string $nama = 'Kedua'): Kelompok
+    {
+        $this->koordinator();
+        $desa = Desa::create(['daerah_id' => $this->kelompok->desa->daerah_id, 'nama' => 'Desa Lain']);
+        $kedua = Kelompok::create(['desa_id' => $desa->id, 'nama' => $nama]);
+        $kedua->forceFill(['kode_daftar' => 'KEDUA2', 'kode_daftar_kedaluwarsa_at' => now()->addDay()])->save();
+        $balasan = $this->kirim('daftar KEDUA2');
+        $this->assertStringContainsString('2 kelompok', $balasan);
+        $this->assertStringContainsString('*menu*, nanti bot akan menanyakan kelompoknya', $balasan);
+
+        return $kedua;
+    }
+
+    public function test_menu_ganti_kelompok_dan_laporan_bulanan_terpisah(): void
+    {
+        $kedua = $this->duaKelompok();
+        foreach ([2 => $kedua, 1 => $this->kelompok] as $angka => $kelompok) {
+            $this->assertStringContainsString("1. Kelompok Uji\n2. Kedua", $this->kirim('menu'));
+            $this->assertStringContainsString("Kelompok: *{$kelompok->nama}*", $this->kirim((string) $angka));
+            foreach (['1', '1', '1', "Guru {$angka}", '12', '4', '10', '85', '-', '9', '7', '3', '-', 'Evaluasi'] as $jawaban) {
+                $this->kirim($jawaban);
+            }
+            $this->assertStringContainsString('tersimpan', $this->kirim('ya'));
+            $this->assertDatabaseHas('laporan_bulanans', ['kelompok_id' => $kelompok->id, 'guru_nama' => "Guru {$angka}"]);
+            $this->assertDatabaseCount('laporan_bulanans', $angka === 2 ? 1 : 2);
+        }
+    }
+
+    public function test_angka_awal_dan_pilihan_salah_sebelum_munaqosah_kelompok_kedua(): void
+    {
+        $kedua = $this->duaKelompok();
+        $pilihan = $this->kirim('2');
+        $this->assertStringEndsWith("1. Kelompok Uji\n2. Kedua\n\nBalas angka sesuai kelompok.", $pilihan);
+        $galat = $this->kirim('3');
+        $this->assertStringStartsWith('Belum terbaca', $galat);
+        $this->assertStringEndsWith($pilihan, $galat);
+        $this->kirim('2');
+        $this->travel(31)->minutes();
+        $this->assertSame($pilihan, $this->kirim('4'));
+        foreach (['2', '4', '1', '2', '5', '4', '1', '0', 'Catatan', 'ya'] as $jawaban) {
+            $this->kirim($jawaban);
+        }
+        $this->assertDatabaseCount('laporan_munaqosahs', 1);
+        $this->assertDatabaseHas('laporan_munaqosahs', [
+            'kelompok_id' => $kedua->id, 'koordinator_wa_id' => $kedua->koordinatorWa()->sole()->id,
+        ]);
+    }
+
+    public function test_daftar_kelompok_kedua_membuang_sesi_kelompok_pertama(): void
+    {
+        $this->koordinator();
+        $this->kirim('menu');
+        $kedua = Kelompok::create(['desa_id' => $this->kelompok->desa_id, 'nama' => 'Kedua']);
+        $kedua->forceFill(['kode_daftar' => 'KEDUA2', 'kode_daftar_kedaluwarsa_at' => now()->addDay()])->save();
+        $this->kirim('daftar KEDUA2');
+        $this->assertStringContainsString('Pilih kelompok:', $this->kirim('1'));
+    }
+
+    public function test_nama_kembar_dan_koordinator_dihapus_di_tengah_sesi(): void
+    {
+        $kedua = $this->duaKelompok('Kelompok Uji');
+        $this->assertStringContainsString("1. Kelompok Uji (Desa Uji)\n2. Kelompok Uji (Desa Lain)", $this->kirim('halo'));
+        $this->kirim('2');
+        $this->kirim('4');
+        $kedua->koordinatorWa()->delete();
+        $this->assertStringContainsString('1. Desember 2026', $this->kirim('1'));
+    }
+
+    public function test_pilihan_diperbarui_jika_nomor_koordinator_berubah(): void
+    {
+        $this->duaKelompok();
+        $ketiga = Kelompok::create(['desa_id' => $this->kelompok->desa_id, 'nama' => 'Ketiga']);
+        KoordinatorWa::create(['kelompok_id' => $ketiga->id, 'no_hp' => self::NOMOR, 'nama' => 'Koordinator Uji']);
+        $this->assertStringContainsString('3. Ketiga', $this->kirim('menu'));
+        $this->kelompok->koordinatorWa()->update(['no_hp' => '628000000002']);
+        $this->assertStringContainsString("1. Kedua\n2. Ketiga", $this->kirim('1'));
+        $this->assertStringContainsString('Kelompok: *Kedua*', $this->kirim('1'));
+    }
+
     private function santri(string $jenjang): Jamaah
     {
         return Jamaah::create([

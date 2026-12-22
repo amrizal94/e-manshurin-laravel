@@ -127,8 +127,8 @@ class WaController extends Controller
             $botAktif = $this->botAktif();
             if ($botAktif && preg_match('/^daftar\b\s*[:\-]?\s*(.*)$/isD', $pesan, $m)) {
                 $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1])));
-            } elseif ($botAktif && ($koordinator = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->first())) {
-                $balasan = $bot->balas($koordinator, $pesan);
+            } elseif ($botAktif && ($daftar = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->get())->isNotEmpty()) {
+                $balasan = $bot->balas($daftar, $pesan);
             } elseif ($botAktif && preg_match('/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/D', $pesan)) {
                 $balasan = $this->daftarKoordinator($nomor, strtoupper($pesan));
             } elseif ($botAktif && preg_match('/^(lapor|laporan|menu|kode)$/iD', $pesan)) {
@@ -199,6 +199,13 @@ class WaController extends Controller
                 ['kelompok_id' => $kelompok->id, 'no_hp' => $nomor],
                 ['nama' => 'Koordinator'],
             );
+
+            if ($koordinator->wasRecentlyCreated && ($jumlah = KoordinatorWa::where('no_hp', $nomor)->count()) > 1) {
+                // Sesi kelompok lama dibuang supaya angka berikutnya tidak masuk ke kelompok itu.
+                BotLaporanWa::lupakanSesi($nomor);
+
+                return "✅ Nomor ini terdaftar sebagai koordinator *{$kelompok->nama}*. Sekarang nomor ini memegang {$jumlah} kelompok. Ketik *menu*, nanti bot akan menanyakan kelompoknya.";
+            }
 
             return $koordinator->wasRecentlyCreated
                 ? "✅ Nomor ini terdaftar sebagai koordinator *{$kelompok->nama}*. Ketik *menu* untuk mulai."

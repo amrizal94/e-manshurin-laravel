@@ -29,16 +29,26 @@ class BotLaporanWa
 
     public function __construct(private SimpanLaporanBulanan $simpan, private BotMunaqosahWa $munaqosah) {}
 
-    public function balas(KoordinatorWa $koordinator, string $pesan): string
+    /** @param Collection<int, KoordinatorWa> $daftar */
+    public function balas(Collection $daftar, string $pesan): string
     {
-        $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
-        $kunci = 'wa:laporan:'.hash_hmac('sha256', $koordinator->no_hp, config('app.key'));
+        $kunci = self::kunci($daftar->first()->no_hp);
 
         return Cache::lock($kunci.':lock', 15)->block(5,
-            fn () => $this->proses($koordinator, $kelompok, $kunci, $pesan));
+            fn () => $this->proses($daftar, $kunci, $pesan));
     }
 
-    private function proses(KoordinatorWa $koordinator, Kelompok $kelompok, string $kunci, string $pesan): string
+    public static function lupakanSesi(string $nomor): void
+    {
+        Cache::forget(self::kunci($nomor));
+    }
+
+    private static function kunci(string $nomor): string
+    {
+        return 'wa:laporan:'.hash_hmac('sha256', $nomor, config('app.key'));
+    }
+
+    private function proses(Collection $daftar, string $kunci, string $pesan): string
     {
         $sesi = Cache::get($kunci, []);
         $perintah = strtolower($pesan);
@@ -49,6 +59,22 @@ class BotLaporanWa
             return 'Sesi dibatalkan. Ketik *menu* untuk mulai.';
         }
 
+        $koordinator = $daftar->firstWhere('id', $sesi['koordinator'] ?? null);
+        if ($daftar->count() > 1 && ($perintah === 'menu' || ! $koordinator)) {
+            $ids = $daftar->pluck('id')->all();
+            $memilih = $perintah !== 'menu' && ($sesi['pilihan'] ?? null) === $ids;
+            $koordinator = $memilih && ctype_digit($pesan) ? $daftar->get((int) $pesan - 1) : null;
+            if (! $koordinator) {
+                Cache::put($kunci, ['pilihan' => $ids], 30 * 60);
+                $pilihan = $this->pilihanKelompok($daftar);
+
+                return $memilih ? $this->galat($pilihan, 'Nomor kelompok tidak valid.') : $pilihan;
+            }
+            $perintah = 'menu';
+        }
+
+        $koordinator ??= $daftar->first();
+        $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
         $sesiBaru = ($sesi['koordinator'] ?? null) !== $koordinator->id;
         if ($sesiBaru) {
             // Angka menu juga bisa langsung dikirim, misalnya setelah menerima pengingat.
@@ -58,7 +84,7 @@ class BotLaporanWa
             $sesi = ['koordinator' => $koordinator->id, 'langkah' => 'menu'];
         }
 
-        $balasan = $perintah === 'menu' ? $this->menu($kelompok) : match ($sesi['langkah']) {
+        $balasan = $perintah === 'menu' ? $this->menu($kelompok, $daftar->count() > 1) : match ($sesi['langkah']) {
             'menu' => $this->pilihMenu($kelompok, $sesi, $perintah),
             'bulan' => $this->pilihBulan($kelompok, $sesi, $perintah),
             'jenjang' => $this->pilihJenjang($kelompok, $sesi, $perintah),
@@ -76,9 +102,24 @@ class BotLaporanWa
         return $balasan;
     }
 
-    private function menu(Kelompok $kelompok): string
+    private function pilihanKelompok(Collection $daftar): string
+    {
+        $kelompok = Kelompok::with('desa')->findMany($daftar->pluck('kelompok_id'))->keyBy('id');
+        $jumlah = $kelompok->countBy('nama');
+        $teks = "Pilih kelompok:\n";
+        foreach ($daftar as $i => $koordinator) {
+            $k = $kelompok[$koordinator->kelompok_id];
+            $desa = $jumlah[$k->nama] > 1 ? " ({$k->desa->nama})" : '';
+            $teks .= ($i + 1).". {$k->nama}{$desa}\n";
+        }
+
+        return $teks."\nBalas angka sesuai kelompok.";
+    }
+
+    private function menu(Kelompok $kelompok, bool $banyak = false): string
     {
         return "Assalamualaikum 🙏 *E-Manshurin*\nKelompok: *{$kelompok->nama}*\n\n"
+            .($banyak ? "Ketik *menu* untuk ganti kelompok.\n" : '')
             ."Balas angka:\n1. Lapor bulanan\n2. Revisi laporan\n3. Rekap kelompok saya\n4. Lapor hasil munaqosah";
     }
 
