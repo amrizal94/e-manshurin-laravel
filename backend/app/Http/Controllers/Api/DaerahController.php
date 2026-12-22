@@ -47,6 +47,7 @@ class DaerahController extends Controller
 
     public function destroy(Request $request, Daerah $daerah): JsonResponse
     {
+        abort_unless($request->user()->hasRole('super_admin'), 403, 'Hanya super admin yang dapat menghapus daerah.');
         abort_unless($this->targetWithinScope($request->user(), ['daerah_id' => $daerah->id]), 403);
         $daerah->delete();
 

@@ -194,7 +194,8 @@ export default function StrukturPage() {
   const [desas, setDesas] = useState<Desa[]>([]);
   const [kelompoks, setKelompoks] = useState<Kelompok[]>([]);
   const [kelompokWa, setKelompokWa] = useState<Kelompok | null>(null);
-  const [bolehHapusKelompok, setBolehHapusKelompok] = useState(false);
+  const [bolehHapusDaerah, setBolehHapusDaerah] = useState(false);
+  const [bolehHapusDesaKelompok, setBolehHapusDesaKelompok] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -222,8 +223,9 @@ export default function StrukturPage() {
         setDesas(b.data);
         setKelompoks(c.data);
         const user = JSON.parse(localStorage.getItem("user") ?? "null");
-        setBolehHapusKelompok(!!user && !user.desa_id && !user.kelompok_id &&
-          (!!user.daerah_id || user.roles?.some((role: { name: string }) => role.name === "super_admin")));
+        const superAdmin = !!user?.roles?.some((role: { name: string }) => role.name === "super_admin");
+        setBolehHapusDaerah(superAdmin);
+        setBolehHapusDesaKelompok(!!user && !user.desa_id && !user.kelompok_id && (!!user.daerah_id || superAdmin));
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -358,13 +360,13 @@ export default function StrukturPage() {
                       if (data) run(() => api(`/daerahs/${d.id}`, { method: "PUT", body: JSON.stringify(data) }));
                     }}
                   >Edit</button>
-                  <button
+                  {bolehHapusDaerah && <button
                     className="text-xs text-red-400 hover:text-red-700"
                     onClick={async () => {
                       if (await tanya({ pesan: `Hapus daerah "${d.nama}"?`, keterangan: "Desa, kelompok, dan jamaah di dalamnya ikut terhapus.", bahaya: true }))
                         run(() => api(`/daerahs/${d.id}`, { method: "DELETE" }));
                     }}
-                  >Hapus</button>
+                  >Hapus</button>}
                 </span>
               </li>
             ))}
@@ -411,13 +413,13 @@ export default function StrukturPage() {
                             if (data) run(() => api(`/desas/${d.id}`, { method: "PUT", body: JSON.stringify({ ...data, daerah_id: d.daerah_id }) }));
                           }}
                         >Edit</button>
-                        <button
+                        {bolehHapusDesaKelompok && <button
                           className="text-xs text-red-400 hover:text-red-700"
                           onClick={async () => {
                       if (await tanya({ pesan: `Hapus desa "${d.nama}"?`, keterangan: "Kelompok dan jamaah di dalamnya ikut terhapus.", bahaya: true }))
                         run(() => api(`/desas/${d.id}`, { method: "DELETE" }));
                     }}
-                        >Hapus</button>
+                        >Hapus</button>}
                       </span>
                     </li>
                   ))}
@@ -462,7 +464,7 @@ export default function StrukturPage() {
                             if (data) run(() => api(`/kelompoks/${k.id}`, { method: "PUT", body: JSON.stringify({ ...data, desa_id: k.desa_id }) }));
                           }}
                         >Edit</button>
-                        {bolehHapusKelompok && <button
+                        {bolehHapusDesaKelompok && <button
                           className="text-xs text-red-400 hover:text-red-700"
                           onClick={async () => {
                       if (await tanya({ pesan: `Hapus kelompok "${k.nama}"?`, keterangan: "Jamaah di kelompok ini ikut terhapus.", bahaya: true }))

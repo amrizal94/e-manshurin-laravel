@@ -56,7 +56,10 @@ class DesaController extends Controller
 
     public function destroy(Request $request, Desa $desa): JsonResponse
     {
-        abort_unless($this->targetWithinScope($request->user(), ['desa_id' => $desa->id]), 403);
+        $user = $request->user();
+        abort_if($user->desa_id || $user->kelompok_id || (! $user->daerah_id && ! $user->hasRole('super_admin')),
+            403, 'Hanya super admin dan admin daerah yang dapat menghapus desa.');
+        abort_unless($this->targetWithinScope($user, ['desa_id' => $desa->id]), 403);
         $desa->delete();
 
         return response()->json(['success' => true, 'message' => 'Desa dihapus', 'data' => null]);

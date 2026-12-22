@@ -144,6 +144,31 @@ class StrukturApiTest extends TestCase
         $this->assertModelMissing($this->kelompok);
     }
 
+    public function test_hapus_desa_khusus_admin_daerah_dan_hapus_daerah_khusus_super_admin(): void
+    {
+        $lain = Daerah::create(['nama' => 'Daerah Lain']);
+        $sebagai = function (array $cakupan, string $role = 'admin') {
+            $user = User::factory()->create($cakupan);
+            $user->assignRole($role);
+
+            return $this->actingAs($user);
+        };
+        $desa = "/api/desas/{$this->desa->id}";
+        $daerah = "/api/daerahs/{$this->daerah->id}";
+
+        foreach ([['desa_id' => $this->desa->id], ['kelompok_id' => $this->kelompok->id], ['daerah_id' => $lain->id]] as $cakupan) {
+            $sebagai($cakupan)->deleteJson($desa)->assertForbidden();
+            $this->deleteJson($daerah)->assertForbidden();
+        }
+        $sebagai(['daerah_id' => $this->daerah->id])->deleteJson($daerah)->assertForbidden();
+        $this->assertModelExists($this->kelompok);
+
+        $this->deleteJson($desa)->assertOk();
+        $this->assertModelMissing($this->desa);
+        $sebagai([], 'super_admin')->deleteJson($daerah)->assertOk();
+        $this->assertModelMissing($this->daerah);
+    }
+
     public function test_super_admin_bisa_kelola_semua_struktur(): void
     {
         $superAdmin = User::factory()->create();
