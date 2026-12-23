@@ -28,13 +28,17 @@ class BotAdminWa
         }
 
         $pilihan = $rekap ?? $perintah;
+        $semester = preg_match('/^(?:semester|smt)\s*([12])$/D', $perintah, $m) ? (int) $m[1] : null;
+        if ($semester) {
+            $pilihan = '2';
+        }
         if (! in_array($pilihan, ['1', '2', 'lalu'], true)) {
             return "Assalamualaikum 🙏 *E-Manshurin* · Admin\n1. Rekap laporan bulanan\n2. Rekap munaqosah\nBalas angka 1 atau 2.";
         }
 
         $kelompok = RekapMunaqosah::kelompok(Kelompok::whereHas('desa', fn ($q) => $q->where('daerah_id', $daerah)));
 
-        return $pilihan === '2' ? $this->munaqosah($kelompok) : $this->bulanan($kelompok, $pilihan === 'lalu');
+        return $pilihan === '2' ? $this->munaqosah($kelompok, $semester) : $this->bulanan($kelompok, $pilihan === 'lalu');
     }
 
     private function bulanan(Collection $kelompok, bool $lalu): string
@@ -53,16 +57,21 @@ class BotAdminWa
             .($lalu ? 'Ketik *menu* untuk kembali.' : 'Balas *lalu* untuk bulan lalu, atau *menu*.');
     }
 
-    private function munaqosah(Collection $kelompok): string
+    private function munaqosah(Collection $kelompok, ?int $semester): string
     {
-        $rekap = RekapMunaqosah::hitung($kelompok, RekapMunaqosah::berjalan());
+        $periode = RekapMunaqosah::berjalan();
+        // Laporan semester 1 yang terlambat masuk tetap bisa dilihat sesudah semester 2 berjalan.
+        $lain = $periode['semester'] === 2 ? ($semester === 1 ? 2 : 1) : null;
+        $periode['semester'] = $semester ?? $periode['semester'];
+        $rekap = RekapMunaqosah::hitung($kelompok, $periode);
         $r = $rekap['ringkasan'];
 
         return "📊 *Munaqosah · Semester {$rekap['semester']}*\n"
             ."Lengkap {$r['lengkap']} · sebagian {$r['sebagian']} · belum {$r['belum_lapor']} (dari {$r['kelompok']} kelompok)\n"
             ."Peserta {$r['peserta']} · lulus {$r['lulus']} · mengulang {$r['mengulang']} · tidak hadir {$r['tidak_hadir']}"
             .$this->perDesa(collect($rekap['baris']), count(LaporanMunaqosah::JENJANG))
-            ."\n\nRincian ada di web: Kurikulum > Munaqosah.";
+            ."\n\nRincian ada di web: Kurikulum > Munaqosah."
+            .($lain ? "\nBalas *semester {$lain}* untuk semester {$lain}, atau *menu*." : '');
     }
 
     private function perDesa(Collection $baris, int $target): string

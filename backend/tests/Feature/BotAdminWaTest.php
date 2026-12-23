@@ -95,7 +95,7 @@ class BotAdminWaTest extends TestCase
         }
         $this->assertSame("📊 *Munaqosah · Semester 2*\nLengkap 1 · sebagian 1 · belum 1 (dari 3 kelompok)\n"
             ."Peserta 40 · lulus 24 · mengulang 8 · tidak hadir 8\n\n*Desa Uji 2/3*\n"
-            ."✅ Kelompok Uji (7/7)\n🟡 Mawar (1/7)\n❌ Melati\n\nRincian ada di web: Kurikulum > Munaqosah.", $this->kirim('2'));
+            ."✅ Kelompok Uji (7/7)\n🟡 Mawar (1/7)\n❌ Melati\n\nRincian ada di web: Kurikulum > Munaqosah.\nBalas *semester 1* untuk semester 1, atau *menu*.", $this->kirim('2'));
     }
 
     public function test_jumlah_query_tetap(): void
@@ -140,5 +140,26 @@ class BotAdminWaTest extends TestCase
             Setting::set(Setting::WA_ADMIN, $json);
             $this->assertStringNotContainsString('Sudah lapor:', $this->kirim('1'));
         }
+    }
+
+    public function test_admin_memilih_semester_munaqosah(): void
+    {
+        // setUp: 1 Januari WIB = semester 2 berjalan, laporan semester 1 terlambat masuk.
+        $tp = \App\Support\RekapMunaqosah::berjalan()['tahun_pelajaran'];
+        LaporanMunaqosah::create(['kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => $tp, 'semester' => 1,
+            'jenjang' => 'paud_tk', 'peserta' => 7, 'lulus' => 2, 'mengulang' => 5, 'tidak_hadir' => 0]);
+
+        $kini = $this->kirim('rekap munaqosah');
+        $this->assertStringContainsString('Semester 2*', $kini);
+        $this->assertStringContainsString('Peserta 0', $kini);
+        $this->assertStringEndsWith('Balas *semester 1* untuk semester 1, atau *menu*.', $kini);
+
+        $lalu = $this->kirim('Semester 1');
+        $this->assertStringContainsString('Semester 1*', $lalu);
+        $this->assertStringContainsString('Peserta 7 · lulus 2 · mengulang 5', $lalu);
+        $this->assertStringEndsWith('Balas *semester 2* untuk semester 2, atau *menu*.', $lalu);
+
+        $this->travelTo(Carbon::parse('2026-12-23 10:00:00', 'UTC'));
+        $this->assertStringEndsWith('Kurikulum > Munaqosah.', $this->kirim('2'));
     }
 }
