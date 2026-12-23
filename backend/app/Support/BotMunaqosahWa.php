@@ -29,6 +29,7 @@ class BotMunaqosahWa
         $pesan = trim($pesan);
 
         if ($no === 1) {
+            $pesan = preg_replace('/^(semester|smt)\s+/i', '', $pesan);
             if (! in_array($pesan, ['1', '2'], true)) {
                 return $this->galat($sesi, 'Balas 1 atau 2.');
             }
@@ -80,20 +81,27 @@ class BotMunaqosahWa
             return $this->pertanyaan($sesi);
         }
         if ($perintah !== 'ya') {
-            return "Belum terbaca 🙏 Balas *ya* untuk simpan, atau *ubah N*.\n\n".$this->ringkasan($sesi, $kelompok);
+            return "Belum terbaca 🙏 Balas *ya* untuk simpan, atau *ubah 4*.\n\n".$this->ringkasan($sesi, $kelompok);
         }
 
         $d = $sesi['mq']['data'];
-        $tp = SimpanLaporanBulanan::tahunPelajaran(now(config('app.zona_lokal'))->startOfMonth());
+        $tp = $sesi['mq']['tp'] ?? SimpanLaporanBulanan::tahunPelajaran(now(config('app.zona_lokal'))->startOfMonth());
         LaporanMunaqosah::updateOrCreate(
             ['kelompok_id' => $kelompok->id, 'tahun_pelajaran' => $tp, 'semester' => $d['semester'], 'jenjang' => $d['jenjang']],
             ['koordinator_wa_id' => $koordinator->id] + array_intersect_key($d, array_flip(['peserta', 'lulus', 'mengulang', 'tidak_hadir', 'catatan'])),
         );
+        $masuk = LaporanMunaqosah::where('kelompok_id', $kelompok->id)
+            ->where('tahun_pelajaran', $tp)->where('semester', $d['semester'])->pluck('jenjang');
+        $belum = array_diff_key(LaporanMunaqosah::JENJANG, $masuk->flip()->all());
         $sesi = ['koordinator' => $koordinator->id, 'langkah' => 'menu'];
+        if ($belum) {
+            $sesi['langkah'] = 'mq';
+            $sesi['mq'] = ['no' => 2, 'data' => ['semester' => $d['semester']], 'ubah' => false, 'tp' => $tp];
+        }
         $jenjang = LaporanMunaqosah::JENJANG[$d['jenjang']];
 
-        return "Alhamdulillah, laporan hasil munaqosah {$jenjang} Semester {$d['semester']} kelompok {$kelompok->nama} tersimpan. Terima kasih 🙏\n"
-            .'Ketik *menu* untuk lapor jenjang lain.';
+        return "Alhamdulillah, laporan hasil munaqosah {$jenjang} Semester {$d['semester']} kelompok {$kelompok->nama} tersimpan. Terima kasih 🙏\n\n"
+            .BotLaporanWa::belumDilapor(LaporanMunaqosah::JENJANG, $belum);
     }
 
     public function ringkasan(array $sesi, ?Kelompok $kelompok = null): string
@@ -105,7 +113,7 @@ class BotMunaqosahWa
             ."1 Semester {$d['semester']} · 2 ".LaporanMunaqosah::JENJANG[$d['jenjang']]."\n"
             ."3 Peserta {$d['peserta']} · 4 Lulus {$d['lulus']} · 5 Mengulang {$d['mengulang']} · 6 Tidak hadir {$d['tidak_hadir']}\n"
             .'7 Catatan: '.($d['catatan'] ?? '-')."\n"
-            .'Balas *ya* untuk simpan, atau *ubah N* (N = nomor 1-7).';
+            .'Balas *ya* untuk simpan, atau *ubah 4* untuk memperbaiki isian nomor 4.';
     }
 
     private function pertanyaan(array $sesi): string

@@ -10,6 +10,7 @@ use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
 use App\Models\Setting;
 use App\Support\AbsenAcaraWa;
+use App\Support\BotAdminWa;
 use App\Support\BotLaporanWa;
 use App\Support\NomorWa;
 use App\Support\RekapAcaraPdf;
@@ -37,11 +38,15 @@ class WaController extends Controller
     private const NAMA_KEMBAR = "Ada lebih dari satu jamaah dengan nama itu, jadi izinnya belum bisa dicatat.\n\n"
         . "Tulis nama lengkapnya sesuai data, atau minta petugas kelompok yang mencatatkan izinnya. Terima kasih 🙏";
 
-    private const MENU_MATERI = "Materi Sosialisasi Munaqosah & Raport 🙏\n\n"
-        ."1. Materi sosialisasi munaqosah dan raport Caberawit\nhttps://s.id/munaqqosyah\n\n"
-        ."2. Video 29 karakter\nhttps://s.id/video29k\n\n"
-        ."3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik\n\n"
-        ."4. Materi menulis khot & pegon munaqosah semester 1 (Kelas 1-3)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/khot-pegon.pdf";
+    private const MATERI = [
+        1 => "1. Materi sosialisasi munaqosah dan raport Caberawit\nhttps://s.id/munaqqosyah",
+        2 => "2. Video 29 karakter\nhttps://s.id/video29k",
+        3 => "3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik",
+        4 => "4. Materi menulis khot & pegon munaqosah semester 1 (Kelas 1-3)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/khot-pegon.pdf",
+    ];
+
+    private const TANPA_KODE = "Kodenya belum ditulis 🙏 Kode berisi 6 huruf/angka, minta ke pengurus desa.\n"
+        .'Kirim seperti contoh ini: *daftar AB23CD*.';
 
     private const BELUM_TERDAFTAR = "Halo, nomor ini belum terdaftar sebagai koordinator kelompok 🙏\n"
         ."Kode daftar berisi 6 huruf/angka yang dibagikan pengurus desa (tiap kelompok berbeda).\n"
@@ -58,7 +63,7 @@ class WaController extends Controller
     /**
      * Webhook dari WA Gateway (D:\Projects\wa) — event "message.received".
      */
-    public function webhook(Request $request, BotLaporanWa $bot, AbsenAcaraWa $acara): JsonResponse
+    public function webhook(Request $request, BotLaporanWa $bot, AbsenAcaraWa $acara, BotAdminWa $admin): JsonResponse
     {
         $data = $request->validate([
             'event' => ['required', 'string'],
@@ -111,11 +116,16 @@ class WaController extends Controller
             return $this->rekapAcara($dari);
         }
 
-        // Menu link materi acara 16 Des (permintaan Mas Agung): kata kunci materi/link, balasan satu pesan bernomor.
-        if (preg_match('/^(materi|link|tautan)$/i', $pesan)) {
-            $this->balas($dari, self::MENU_MATERI);
+        $kunciMateri = 'wa:materi:'.hash_hmac('sha256', $nomor, config('app.key'));
+        if (preg_match('/^(link|tautan|(?:materi|soal|kisi(?:[-\s]kisi)?)(?:\s+'.BotLaporanWa::MUNAQOSAH.')?)$/iD', $pesan)) {
+            $menu = "Materi Sosialisasi Munaqosah & Raport 🙏\n\n".implode("\n\n", self::MATERI)
+                ."\n\nTekan link di atas untuk membuka materinya.";
+            $this->balas($dari, $menu);
+            if ($nomor !== '') {
+                Cache::put($kunciMateri, true, 30 * 60);
+            }
 
-            return response()->json(['success' => true, 'message' => self::MENU_MATERI]);
+            return response()->json(['success' => true, 'message' => $menu]);
         }
 
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {
@@ -125,13 +135,24 @@ class WaController extends Controller
         } else {
             // Saklar bot mati = persis seperti sebelum fitur ini: tanpa daftar KODE, tanpa baris tambahan.
             $botAktif = $this->botAktif();
+            $daftar = $botAktif ? KoordinatorWa::where('no_hp', $nomor)->oldest('id')->get() : collect();
             if ($botAktif && preg_match('/^daftar\b\s*[:\-]?\s*(.*)$/isD', $pesan, $m)) {
-                $balasan = $this->daftarKoordinator($nomor, strtoupper(trim($m[1])));
-            } elseif ($botAktif && ($daftar = KoordinatorWa::where('no_hp', $nomor)->oldest('id')->get())->isNotEmpty()) {
+                $kode = strtoupper(trim($m[1]));
+                $balasan = in_array($kode, ['', 'KODE'], true) ? self::TANPA_KODE : $this->daftarKoordinator($nomor, $kode);
+            } elseif ($botAktif && ($balasan = $admin->balas($nomor, $pesan, $daftar->isNotEmpty())) !== null) {
+                // Rekap admin tidak mengubah sesi koordinator.
+            } elseif ($daftar->isNotEmpty()) {
                 $balasan = $bot->balas($daftar, $pesan);
+            } elseif ($botAktif && isset(self::MATERI[$pesan]) && Cache::has($kunciMateri)) {
+                $balasan = self::MATERI[$pesan];
+            } elseif ($botAktif && strtolower($pesan) === 'kode') {
+                $balasan = self::TANPA_KODE;
+            } elseif ($botAktif && preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.BotLaporanWa::MUNAQOSAH.'$/iD', $pesan)) {
+                $balasan = "Mau melapor hasil munaqosah? Daftar dulu dengan kode dari pengurus desa, contoh: *daftar AB23CD*.\n"
+                    .'Kalau mencari materi atau soal, ketik *materi*.';
             } elseif ($botAktif && preg_match('/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/D', $pesan)) {
                 $balasan = $this->daftarKoordinator($nomor, strtoupper($pesan));
-            } elseif ($botAktif && preg_match('/^(lapor|laporan|menu|kode)$/iD', $pesan)) {
+            } elseif ($botAktif && preg_match('/^(lapor|laporan|menu)$/iD', $pesan)) {
                 $balasan = self::BELUM_TERDAFTAR;
             } elseif (($balasan = $acara->pesanBebas($nomor, $pesan)) === null) {
                 $balasan = $botAktif && ! AbsenAcaraWa::hanyaSalam($pesan) ? $this->bantuan($nomor) : null;

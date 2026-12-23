@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Cache;
 
 class BotLaporanWa
 {
+    public const MUNAQOSAH = 'munaq(?:osyah|osah|asah|osoh)';
+
     private const ISIAN = [
         1 => ['guru_nama', 'Guru'],
         2 => ['jumlah_santri', 'Santri'],
@@ -76,12 +78,26 @@ class BotLaporanWa
         $koordinator ??= $daftar->first();
         $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
         $sesiBaru = ($sesi['koordinator'] ?? null) !== $koordinator->id;
+        if ($sesiBaru || $sesi['langkah'] === 'menu') {
+            $perintah = match ($perintah) {
+                'lapor bulanan' => '1',
+                'revisi laporan' => '2',
+                'rekap kelompok saya' => '3',
+                default => preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah) ? '4' : $perintah,
+            };
+        }
         if ($sesiBaru) {
             // Angka menu juga bisa langsung dikirim, misalnya setelah menerima pengingat.
             $perintah = in_array($perintah, ['1', '2', '3', '4'], true) ? $perintah : 'menu';
         }
         if ($perintah === 'menu' || $sesiBaru) {
             $sesi = ['koordinator' => $koordinator->id, 'langkah' => 'menu'];
+        }
+
+        if (in_array($sesi['langkah'], ['ringkasan', 'mq_ringkasan'], true) && preg_match('/^(ubah(?:\s+n)?|n)$/D', $perintah)) {
+            Cache::put($kunci, $sesi, 30 * 60);
+
+            return "Nomor isiannya belum ada 🙏\nTulis *ubah* dan nomornya, contoh: *ubah 4*.";
         }
 
         $balasan = $perintah === 'menu' ? $this->menu($kelompok, $daftar->count() > 1) : match ($sesi['langkah']) {
@@ -245,7 +261,7 @@ class BotLaporanWa
         $usulan = $sesi['usulan'] ?? [];
         $teks = match ($nomor) {
             1 => "Nama guru/pengajar *{$jenjang}*?",
-            2 => "Jumlah santri *{$jenjang}*?".(isset($usulan['jumlah_santri'])
+            2 => "Jumlah santri *{$jenjang}*?".(($usulan['jumlah_santri'] ?? 0) > 0
                 ? " (usulan sistem: {$usulan['jumlah_santri']} — balas angka itu bila sama)" : ''),
             3 => 'Berapa kali pertemuan terlaksana bulan ini?',
             4 => "Rata-rata santri hadir tiap pertemuan, berapa orang? (tidak boleh lebih dari {$santri})",
@@ -342,7 +358,7 @@ class BotLaporanWa
         }
 
         return implode("\n", $baris)
-            ."\n\nBalas *ya* untuk kirim, *ubah N* untuk memperbaiki isian nomor N, atau *batal*.";
+            ."\n\nBalas *ya* untuk kirim, *batal* untuk membatalkan, atau *ubah 4* untuk memperbaiki isian nomor 4.";
     }
 
     private function periksa(Kelompok $kelompok, array &$sesi, string $pesan): string
@@ -356,7 +372,7 @@ class BotLaporanWa
         }
 
         if ($pesan !== 'ya') {
-            return $this->galat($this->ringkasan($kelompok, $sesi), 'Balas *ya*, *ubah N*, atau *batal*.');
+            return $this->galat($this->ringkasan($kelompok, $sesi), 'Balas *ya*, *ubah 4*, atau *batal*.');
         }
 
         // Jumlah santri bisa dikurangi lewat "ubah 2" setelah jawaban lain terisi.
@@ -375,11 +391,27 @@ class BotLaporanWa
         $jenjang = Jamaah::JENJANG[$sesi['jenjang']];
         $namaBulan = $this->namaBulan($bulan);
         $belum = array_diff_key(Jamaah::JENJANG, $this->laporan($kelompok, $bulan)->all());
-        $sesi = ['koordinator' => $sesi['koordinator'], 'bulan' => $sesi['bulan'], 'langkah' => 'lanjut'];
+        $sesi = ['koordinator' => $sesi['koordinator'], 'bulan' => $sesi['bulan'], 'revisi' => false,
+            'langkah' => $belum ? 'jenjang' : 'menu'];
 
-        return "✅ Laporan *{$jenjang}* {$namaBulan} tersimpan. Jazakumullah khoiron 🙏\n"
-            .'Lapor jenjang lain? Balas *1* (ya) atau *menu*.'
-            .($belum ? "\nBelum dilapor: ".implode(', ', $belum) : '');
+        return "✅ Laporan *{$jenjang}* {$namaBulan} tersimpan. Jazakumullah khoiron 🙏\n\n"
+            .self::belumDilapor(Jamaah::JENJANG, $belum);
+    }
+
+    public static function belumDilapor(array $jenjang, array $belum): string
+    {
+        if (! $belum) {
+            return 'Semua jenjang sudah dilapor. Ketik *menu* untuk kembali.';
+        }
+
+        $baris = ['Belum dilapor:'];
+        foreach (array_keys($jenjang) as $i => $kode) {
+            if (isset($belum[$kode])) {
+                $baris[] = ($i + 1).'. '.$belum[$kode];
+            }
+        }
+
+        return implode("\n", $baris)."\n\nBalas angkanya untuk lanjut, atau *menu*.";
     }
 
     private function lanjut(Kelompok $kelompok, array &$sesi, string $pesan): string

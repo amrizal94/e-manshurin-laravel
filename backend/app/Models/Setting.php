@@ -31,6 +31,8 @@ class Setting extends Model
 
     public const KOORDINAT = 'koordinat';
 
+    public const WA_ADMIN = 'wa_admin';
+
     public const BOT_WA_AKTIF = 'bot_wa_aktif';
 
     public const PENGINGAT_AKTIF = 'pengingat_aktif';

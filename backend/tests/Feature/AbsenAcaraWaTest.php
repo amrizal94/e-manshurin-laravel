@@ -459,7 +459,7 @@ class AbsenAcaraWaTest extends TestCase
         foreach (['Guru Uji', '12', '4', '10', '-', '-', '-', '-', '1', '-', '-'] as $jawaban) {
             $balasan = $this->kirim($jawaban);
         }
-        $this->assertStringContainsString('ubah N', $balasan);
+        $this->assertStringContainsString('ubah 4', $balasan);
         $this->assertStringContainsString('Jumlah santri', $this->kirim('ubah 2'));
         $this->assertStringContainsString('Santri: 11', $this->kirim('11'));
         $this->assertDatabaseCount('peserta_acaras', 1);
@@ -488,7 +488,7 @@ class AbsenAcaraWaTest extends TestCase
         $menu = $this->kirim('materi');
 
         $this->assertSame(4, preg_match_all('/^\d\. .+\nhttps:\/\/\S+$/m', $menu));
-        $this->assertStringEndsWith('/storage/materi/khot-pegon.pdf', $menu);
+        $this->assertStringEndsWith("/storage/materi/khot-pegon.pdf\n\nTekan link di atas untuk membuka materinya.", $menu);
         $this->assertSame($menu, $this->kirim('Link'));
     }
 
