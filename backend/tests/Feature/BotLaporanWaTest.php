@@ -511,4 +511,15 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringEndsWith($selesai, $hasil);
         $this->assertStringContainsString('Laporan bulan apa', $this->kirim('1'));
     }
+
+    public function test_rekap_tanpa_data_jenjang_tidak_menulis_nol_dari_nol(): void
+    {
+        $this->koordinator();
+        $this->kirim('menu');
+        $kosong = $this->kirim('3');
+        $this->assertStringNotContainsString('0 dari 0', $kosong);
+        $this->assertStringContainsString('Belum ada laporan bulan', $kosong);
+        $this->assertStringEndsWith('Balas *1* untuk mulai lapor.', $kosong);
+        $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
+    }
 }

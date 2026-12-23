@@ -50,6 +50,9 @@ return [
         'device_api_key' => env('WA_DEVICE_API_KEY'),
         // Nomor device E-Manshurin sendiri: healthcheck mengirim pesan ke dirinya sendiri
         'healthcheck_target' => env('WA_HEALTHCHECK_TARGET', '6282322278296'),
+        // Nomor penerima alarm lewat WA, dikirim dari device LAIN: device yang mati tidak bisa mengabari dirinya mati.
+        'kabar_admin' => env('WA_KABAR_ADMIN'),
+        'kabar_api_key' => env('WA_KABAR_API_KEY'),
     ],
 
     'telegram' => [

@@ -15,15 +15,17 @@ use Illuminate\Support\Sleep;
  * dibalas tanpa ada yang tahu sampai jamaah mengeluh. Satu-satunya tes yang bisa
  * dipercaya adalah mengirim pesan sungguhan ke nomor device itu sendiri.
  *
- * Alarmnya lewat Telegram, bukan WA: percuma mengabari lewat jalur yang sedang mati.
+ * Alarmnya lewat device WA lain/Telegram, bukan device ini: percuma mengabari lewat jalur yang sedang mati.
  */
 class WaHealthcheck extends Command
 {
     protected $signature = 'wa:healthcheck';
 
-    protected $description = 'Kirim pesan tes ke nomor device sendiri; alarm Telegram kalau WA mati';
+    protected $description = 'Kirim pesan tes ke nomor device sendiri; alarm ke admin kalau WA mati';
 
     private const FLAG_MATI = 'wa_gateway_down';
+
+    private const FLAG_BERKAS = 'wa_gateway_berkas_macet';
 
     public function handle(): int
     {
@@ -50,7 +52,7 @@ class WaHealthcheck extends Command
                 }
                 $this->info('Gateway sehat.');
 
-                return self::SUCCESS;
+                return $this->ujiBerkas($target);
             }
         }
 
@@ -63,6 +65,40 @@ class WaHealthcheck extends Command
         }
 
         $this->error('Gateway tidak merespons.');
+
+        return self::FAILURE;
+    }
+
+    /** Kejadian 16 Des 2026: teks jalan tapi kirim berkas (PDF rekap) macet sampai device di-restart. */
+    private function ujiBerkas(string $target): int
+    {
+        // PDF ditulis langsung, bukan dompdf: scheduler jalan sebagai root dan cache font dompdf jadi milik root.
+        $pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+            ."2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+            ."3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n"
+            ."trailer<</Root 1 0 R>>\n%%EOF\n";
+
+        foreach ([0, 5] as $jeda) {
+            if ($jeda) {
+                Sleep::for($jeda)->seconds();
+            }
+
+            if (WaGateway::kirimDokumen($target, $pdf, 'uji-berkas.pdf', '')) {
+                if (Cache::pull(self::FLAG_BERKAS)) {
+                    Alarm::kirim('✅ Kirim berkas WA E-Manshurin PULIH (' . Kegiatan::sekarangLokal()->format('d/m H:i') . ').');
+                }
+
+                return self::SUCCESS;
+            }
+        }
+
+        if (! Cache::has(self::FLAG_BERKAS)) {
+            Alarm::kirim('⚠️ WA E-Manshurin macet kirim berkas (' . Kegiatan::sekarangLokal()->format('d/m H:i') . "), teks masih jalan.\n"
+                . 'Buka panel WA gateway, kartu E-Manshurin, lalu tekan Restart.');
+            Cache::put(self::FLAG_BERKAS, now()->toDateTimeString(), now()->addDay());
+        }
+
+        $this->error('Kirim berkas gagal.');
 
         return self::FAILURE;
     }

@@ -436,9 +436,6 @@ class BotLaporanWa
         $aktif = Jamaah::where('kelompok_id', $kelompok->id)->where('aktif', true)
             ->whereIn('jenjang', array_keys(Jamaah::JENJANG))->distinct()->pluck('jenjang');
         $jenjangAktif = array_intersect_key(Jamaah::JENJANG, array_fill_keys($aktif->all(), true));
-        if ($jenjangAktif === []) {
-            $jenjangAktif = array_intersect_key(Jamaah::JENJANG, $laporan->all());
-        }
 
         $baris = ["📊 *{$kelompok->nama} · ".$this->namaBulan($bulan).'*'];
         foreach (array_intersect_key(Jamaah::JENJANG, $laporan->all()) as $kode => $jenjang) {
@@ -451,7 +448,12 @@ class BotLaporanWa
         if ($belum) {
             $baris[] = '❌ Belum lapor: '.implode(', ', $belum);
         }
-        $baris[] = 'Terlapor '.(count($jenjangAktif) - count($belum)).' dari '.count($jenjangAktif).' jenjang aktif.';
+        // Jenjang santri belum diisi di data jamaah: penyebutnya tidak diketahui, jangan tampil "0 dari 0".
+        $baris[] = match (true) {
+            $jenjangAktif !== [] => 'Terlapor '.(count($jenjangAktif) - count($belum)).' dari '.count($jenjangAktif).' jenjang aktif.',
+            $laporan->isNotEmpty() => "Terlapor {$laporan->count()} jenjang.",
+            default => 'Belum ada laporan bulan '.$this->namaBulan($bulan).". Balas *1* untuk mulai lapor.",
+        };
 
         return implode("\n", $baris);
     }

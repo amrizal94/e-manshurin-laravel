@@ -17,9 +17,9 @@ class WaGateway
      *
      * @return bool true hanya kalau gateway benar-benar mengirimkannya.
      */
-    public static function kirim(string $target, string $message): bool
+    public static function kirim(string $target, string $message, ?string $apiKey = null): bool
     {
-        return self::kirimPayload($target, ['message' => $message, 'type' => 'text'], 10);
+        return self::kirimPayload($target, ['message' => $message, 'type' => 'text'], 10, $apiKey);
     }
 
     public static function kirimDokumen(string $target, string $binary, string $filename, string $caption): bool
@@ -33,10 +33,10 @@ class WaGateway
         ], 30);
     }
 
-    private static function kirimPayload(string $target, array $payload, int $timeout): bool
+    private static function kirimPayload(string $target, array $payload, int $timeout, ?string $apiKey = null): bool
     {
         $gateway = config('services.wa.gateway_url');
-        $apiKey = config('services.wa.device_api_key');
+        $apiKey ??= config('services.wa.device_api_key');
 
         if (! $gateway || ! $apiKey) {
             return false;
