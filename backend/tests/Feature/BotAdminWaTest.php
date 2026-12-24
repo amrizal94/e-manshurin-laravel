@@ -26,6 +26,7 @@ class BotAdminWaTest extends TestCase
 
     private Kelompok $kelompok;
     private int $idPesan = 0;
+    private bool $terimaDokumen = true;
 
     protected function setUp(): void
     {
@@ -38,7 +39,9 @@ class BotAdminWaTest extends TestCase
             'services.wa.device_api_key' => self::SECRET,
             'services.wa.gateway_url' => 'https://wa.example.test',
         ]);
-        Http::fake(['https://wa.example.test/api/send' => Http::response(['success' => true])]);
+        Http::fake(['https://wa.example.test/api/send' => fn ($request) => Http::response([
+            'success' => $request['type'] !== 'document' || $this->terimaDokumen,
+        ])]);
         Setting::set(Setting::BOT_WA_AKTIF, '1');
 
         $daerah = Daerah::create(['nama' => 'Daerah Uji']);
@@ -96,6 +99,56 @@ class BotAdminWaTest extends TestCase
         $this->assertSame("📊 *Munaqosah · Semester 2*\nLengkap 1 · sebagian 1 · belum 1 (dari 3 kelompok)\n"
             ."Peserta 40 · lulus 24 · mengulang 8 · tidak hadir 8\n\n*Desa Uji 2/3*\n"
             ."✅ Kelompok Uji (7/7)\n🟡 Mawar (1/7)\n❌ Melati\n\nRincian ada di web: Kurikulum > Munaqosah.\nBalas *semester 1* untuk semester 1, atau *menu*.", $this->kirim('2'));
+    }
+
+    public function test_munaqosah_hanya_mengirim_pdf(): void
+    {
+        $this->kirim('2');
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['target'] === self::NOMOR
+            && $request['type'] === 'document' && ! isset($request['message'])
+            && $request['mimetype'] === 'application/pdf'
+            && $request['filename'] === 'rekap-munaqosah-semester-2-0100.pdf'
+            && str_starts_with(base64_decode($request['base64'], true), '%PDF')
+            && $request['caption'] === "📊 *Munaqosah · Semester 2*\nLengkap 0 · sebagian 0 · belum 1 (dari 1 kelompok)\n"
+                ."Peserta 0 · lulus 0 · mengulang 0 · tidak hadir 0\n\nBalas *semester 1* untuk semester 1, atau *menu*.");
+    }
+
+    public function test_dokumen_ditolak_mengirim_teks_rekap(): void
+    {
+        $this->terimaDokumen = false;
+        $teks = $this->kirim('semester 1');
+
+        $this->assertStringContainsString("❌ Kelompok Uji", $teks);
+        Http::assertSentCount(2);
+        Http::assertSentInOrder([
+            fn ($request) => $request['type'] === 'document',
+            fn ($request) => $request['type'] === 'text' && $request['target'] === self::NOMOR && $request['message'] === $teks,
+        ]);
+    }
+
+    public function test_laporan_bulanan_tetap_teks(): void
+    {
+        $teks = $this->kirim('1');
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['type'] === 'text' && $request['message'] === $teks);
+    }
+
+    public function test_nama_dan_catatan_di_pdf_di_escape(): void
+    {
+        $this->kelompok->update(['nama' => '<b>Melati</b>']);
+        LaporanMunaqosah::create([
+            'kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 2,
+            'jenjang' => 'paud_tk', 'peserta' => 1, 'lulus' => 1, 'mengulang' => 0, 'tidak_hadir' => 0,
+            'catatan' => "<b>Uji</b>\nLanjut",
+        ]);
+        $bot = app(BotAdminWa::class);
+        $bot->balas(self::NOMOR, 'rekap munaqosah', false);
+        $html = view('pdf.rekap-munaqosah', ['rekap' => $bot->pdf['rekap'], 'dibuat' => ''])->render();
+
+        $this->assertStringContainsString('&lt;b&gt;Melati&lt;/b&gt;', $html);
+        $this->assertStringContainsString("&lt;b&gt;Uji&lt;/b&gt;<br />\nLanjut", $html);
     }
 
     public function test_jumlah_query_tetap(): void

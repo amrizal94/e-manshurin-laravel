@@ -10,8 +10,11 @@ use Illuminate\Support\Collection;
 
 class BotAdminWa
 {
+    public ?array $pdf = null;
+
     public function balas(string $nomor, string $pesan, bool $koordinator): ?string
     {
+        $this->pdf = null;
         $perintah = strtolower($pesan);
         $rekap = match ($perintah) {
             'rekap laporan', 'rekap bulanan', 'rekap laporan bulanan' => '1',
@@ -66,12 +69,16 @@ class BotAdminWa
         $rekap = RekapMunaqosah::hitung($kelompok, $periode);
         $r = $rekap['ringkasan'];
 
-        return "📊 *Munaqosah · Semester {$rekap['semester']}*\n"
+        $ringkasan = "📊 *Munaqosah · Semester {$rekap['semester']}*\n"
             ."Lengkap {$r['lengkap']} · sebagian {$r['sebagian']} · belum {$r['belum_lapor']} (dari {$r['kelompok']} kelompok)\n"
-            ."Peserta {$r['peserta']} · lulus {$r['lulus']} · mengulang {$r['mengulang']} · tidak hadir {$r['tidak_hadir']}"
+            ."Peserta {$r['peserta']} · lulus {$r['lulus']} · mengulang {$r['mengulang']} · tidak hadir {$r['tidak_hadir']}";
+        $petunjuk = $lain ? "Balas *semester {$lain}* untuk semester {$lain}, atau *menu*." : 'Ketik *menu* untuk kembali.';
+        $this->pdf = ['rekap' => $rekap, 'caption' => $ringkasan."\n\n".$petunjuk];
+
+        return $ringkasan
             .$this->perDesa(collect($rekap['baris']), count(LaporanMunaqosah::JENJANG))
             ."\n\nRincian ada di web: Kurikulum > Munaqosah."
-            .($lain ? "\nBalas *semester {$lain}* untuk semester {$lain}, atau *menu*." : '');
+            .($lain ? "\n".$petunjuk : '');
     }
 
     private function perDesa(Collection $baris, int $target): string

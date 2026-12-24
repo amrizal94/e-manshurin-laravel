@@ -14,6 +14,7 @@ use App\Support\BotAdminWa;
 use App\Support\BotLaporanWa;
 use App\Support\NomorWa;
 use App\Support\RekapAcaraPdf;
+use App\Support\RekapMunaqosahPdf;
 use App\Support\WaGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -141,6 +142,14 @@ class WaController extends Controller
                 $balasan = in_array($kode, ['', 'KODE'], true) ? self::TANPA_KODE : $this->daftarKoordinator($nomor, $kode);
             } elseif ($botAktif && ($balasan = $admin->balas($nomor, $pesan, $daftar->isNotEmpty())) !== null) {
                 // Rekap admin tidak mengubah sesi koordinator.
+                if ($admin->pdf !== null) {
+                    $pdf = $admin->pdf;
+                    defer(static function () use ($dari, $pdf, $balasan) {
+                        app(RekapMunaqosahPdf::class)->kirim($dari, $pdf['rekap'], $pdf['caption'], $balasan);
+                    });
+
+                    return response()->json(['success' => true, 'message' => $balasan]);
+                }
             } elseif ($daftar->isNotEmpty()) {
                 $balasan = $bot->balas($daftar, $pesan);
             } elseif ($botAktif && isset(self::MATERI[$pesan]) && Cache::has($kunciMateri)) {
