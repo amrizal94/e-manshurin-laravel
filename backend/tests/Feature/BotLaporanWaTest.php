@@ -329,6 +329,97 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('Balas angka:', $this->kirim('menu'));
     }
 
+    private function isiPaud(): string
+    {
+        foreach (['Pengajar Uji', '5', '4', '4', '90', '80', '4', '2', '1', '-', '-'] as $jawaban) {
+            $this->kirim($jawaban);
+        }
+
+        return $this->kirim('ya');
+    }
+
+    public function test_sesudah_laporan_desember_diingatkan_dan_langsung_isi_munaqosah(): void
+    {
+        $this->koordinator();
+        $this->mulaiLapor();
+        $hasil = $this->isiPaud();
+        $this->assertStringContainsString('Hasil munaqosah PAUD-TK belum dilaporkan. Balas *munaqosah*', $hasil);
+        $this->assertStringEndsWith('Balas angkanya untuk lanjut, atau *menu*.', $hasil);
+
+        $this->assertStringStartsWith('[3/7] Jumlah peserta munaqosah *PAUD-TK*?', $this->kirim('Munaqosah'));
+        foreach (['5', '2', '3', '0', '-'] as $jawaban) {
+            $this->kirim($jawaban);
+        }
+        $this->assertStringContainsString('PAUD-TK Semester 1', $this->kirim('ya'));
+        $this->assertDatabaseHas('laporan_munaqosahs', [
+            'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => 'paud_tk', 'peserta' => 5, 'lulus' => 2,
+        ]);
+
+        // Sudah dilapor: lapor ulang bulanan tidak mengingatkan lagi, kata munaqosah tetap membuka menu biasa.
+        $this->kirim('menu');
+        $this->kirim('1');
+        $this->kirim('1');
+        $this->kirim('1');
+        $this->kirim('ya');
+        $this->assertStringNotContainsString('belum dilaporkan', $this->isiPaud());
+        $this->assertStringStartsWith('[1/7]', $this->kirim('munaqosah'));
+    }
+
+    public function test_bulan_biasa_dan_jenjang_remaja_tidak_diingatkan_munaqosah(): void
+    {
+        $this->koordinator();
+        $this->mulaiLapor();
+        $this->kirim('menu');
+        $this->kirim('1');
+        $this->kirim('1');
+        $this->assertStringContainsString('Pra Remaja SMP 1', $this->kirim('8'));
+        $this->assertStringNotContainsString('belum dilaporkan', $this->isiPaud());
+
+        $this->kirim('menu');
+        $this->kirim('1');
+        $this->kirim('2');
+        $this->kirim('1');
+        foreach (['Pengajar Uji', '5', '4', '4', '90', '80', '4', '1', '-', '-'] as $jawaban) {
+            $this->kirim($jawaban);
+        }
+        $hasil = $this->kirim('ya');
+        $this->assertStringContainsString('Januari 2027 tersimpan', $hasil);
+        $this->assertStringNotContainsString('belum dilaporkan', $hasil);
+    }
+
+    public function test_angka_dengan_nama_pilihan_dan_angka_saja_di_ringkasan(): void
+    {
+        $this->koordinator();
+        $this->kirim('menu');
+        $this->kirim('4');
+        $this->kirim('1');
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('1 Kelas 1'));
+        $this->assertStringContainsString('*PAUD-TK*', $this->kirim('1 PAUD - TK'));
+        $this->assertSame('caberawit_1', BotLaporanWa::pilihan(\App\Models\Jamaah::JENJANG, '2. Caberawit'));
+        $this->assertNull(BotLaporanWa::pilihan(\App\Models\Jamaah::JENJANG, '2 1'));
+        foreach (['5', '2', '3', '0', 'kehadiran'] as $jawaban) {
+            $this->kirim($jawaban);
+        }
+        $this->assertStringContainsString('[7/7]', $this->kirim('7'));
+        $this->assertStringContainsString('7 Catatan: alat tulis', $this->kirim('alat tulis'));
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('8'));
+
+        $this->assertStringContainsString('*Caberawit Kelas 1*', $this->ulangJenjang('2 Kelas 1'));
+        foreach (['Pengajar Uji', '5', '4', '4', '90', '80', '4', '2', '1', '-', '-'] as $jawaban) {
+            $this->kirim($jawaban);
+        }
+        $this->assertStringStartsWith('[1/11]', $this->kirim('1'));
+    }
+
+    private function ulangJenjang(string $pilihan): string
+    {
+        $this->kirim('menu');
+        $this->kirim('1');
+        $this->kirim('1');
+
+        return $this->kirim($pilihan);
+    }
+
     public function test_nomor_tidak_terdaftar_hanya_menerima_panduan_izin(): void
     {
         $this->mock(BotLaporanWa::class)->shouldNotReceive('balas');

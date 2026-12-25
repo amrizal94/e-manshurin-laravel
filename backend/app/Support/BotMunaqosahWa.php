@@ -14,10 +14,13 @@ class BotMunaqosahWa
 {
     private const LABEL = [1 => 'Semester', 2 => 'Jenjang', 3 => 'Peserta', 4 => 'Lulus', 5 => 'Mengulang', 6 => 'Tidak hadir', 7 => 'Catatan'];
 
-    public function mulai(array &$sesi): string
+    /** @param array{semester: int, jenjang: string, tp: string}|null $saran semester & jenjang yang sudah diketahui */
+    public function mulai(array &$sesi, ?array $saran = null): string
     {
         $sesi['langkah'] = 'mq';
-        $sesi['mq'] = ['no' => 1, 'data' => [], 'ubah' => false];
+        $sesi['mq'] = $saran
+            ? ['no' => 3, 'data' => ['semester' => $saran['semester'], 'jenjang' => $saran['jenjang']], 'ubah' => false, 'tp' => $saran['tp']]
+            : ['no' => 1, 'data' => [], 'ubah' => false];
 
         return $this->pertanyaan($sesi);
     }
@@ -35,11 +38,11 @@ class BotMunaqosahWa
             }
             $d['semester'] = (int) $pesan;
         } elseif ($no === 2) {
-            $kunci = array_keys(LaporanMunaqosah::JENJANG);
-            if (! ctype_digit($pesan) || (int) $pesan < 1 || (int) $pesan > count($kunci)) {
-                return $this->galat($sesi, 'Balas angka 1 sampai '.count($kunci).'.');
+            $jenjang = BotLaporanWa::pilihan(LaporanMunaqosah::JENJANG, $pesan);
+            if (! $jenjang) {
+                return $this->galat($sesi, 'Balas angka 1 sampai '.count(LaporanMunaqosah::JENJANG).'.');
             }
-            $d['jenjang'] = $kunci[(int) $pesan - 1];
+            $d['jenjang'] = $jenjang;
         } elseif ($no <= 6) {
             if (! ctype_digit($pesan) || strlen($pesan) > 3) {
                 return $this->galat($sesi, 'Balas dengan angka.');
@@ -73,7 +76,7 @@ class BotMunaqosahWa
 
     public function periksa(KoordinatorWa $koordinator, Kelompok $kelompok, array &$sesi, string $perintah): string
     {
-        if (preg_match('/^ubah\s*([1-7])$/', $perintah, $m)) {
+        if (preg_match('/^(?:ubah\s*)?([1-7])$/D', $perintah, $m)) {
             $sesi['langkah'] = 'mq';
             $sesi['mq']['no'] = (int) $m[1];
             $sesi['mq']['ubah'] = true;

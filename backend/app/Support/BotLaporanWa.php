@@ -7,6 +7,7 @@ use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
 use App\Models\Setting;
 use App\Models\LaporanBulanan;
+use App\Models\LaporanMunaqosah;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -78,6 +79,13 @@ class BotLaporanWa
         $koordinator ??= $daftar->first();
         $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
         $sesiBaru = ($sesi['koordinator'] ?? null) !== $koordinator->id;
+        if (! $sesiBaru && in_array($sesi['langkah'], ['menu', 'jenjang'], true)
+            && preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah)) {
+            $balasan = $this->munaqosah->mulai($sesi, $sesi['mq_saran'] ?? null);
+            Cache::put($kunci, $sesi, 30 * 60);
+
+            return $balasan;
+        }
         if ($sesiBaru || $sesi['langkah'] === 'menu') {
             $perintah = match ($perintah) {
                 'lapor bulanan' => '1',
@@ -147,6 +155,7 @@ class BotLaporanWa
         if ($pesan === '4') {
             return $this->munaqosah->mulai($sesi);
         }
+        unset($sesi['mq_saran']); // milik laporan bulan sebelumnya
 
         $sekarang = now(config('app.zona_lokal'))->startOfMonth();
         $sesi['bulan_ini'] = $sekarang->format('Y-m');
@@ -209,7 +218,7 @@ class BotLaporanWa
     private function pilihJenjang(Kelompok $kelompok, array &$sesi, string $pesan): string
     {
         $laporan = $this->laporan($kelompok, $this->bulan($sesi));
-        $jenjang = ctype_digit($pesan) ? (array_keys(Jamaah::JENJANG)[(int) $pesan - 1] ?? null) : null;
+        $jenjang = self::pilihan(Jamaah::JENJANG, $pesan);
         if (! $jenjang || ($sesi['revisi'] && ! $laporan->has($jenjang))) {
             return $this->galat($this->daftarJenjang($kelompok, $sesi, $laporan), 'Balas dengan angka dari daftar.');
         }
@@ -363,7 +372,7 @@ class BotLaporanWa
 
     private function periksa(Kelompok $kelompok, array &$sesi, string $pesan): string
     {
-        if (preg_match('/^ubah\s+(\d+)$/D', $pesan, $m) && isset($this->isian($sesi)[(int) $m[1]])) {
+        if (preg_match('/^(?:ubah\s*)?(\d+)$/D', $pesan, $m) && isset($this->isian($sesi)[(int) $m[1]])) {
             $sesi['nomor'] = (int) $m[1];
             $sesi['ubah'] = true;
             $sesi['langkah'] = 'isian';
@@ -388,14 +397,48 @@ class BotLaporanWa
 
         $bulan = $this->bulan($sesi);
         $this->simpan->simpan($kelompok->id, $sesi['jenjang'], $bulan, $sesi['data'], null);
-        $jenjang = Jamaah::JENJANG[$sesi['jenjang']];
+        $kode = $sesi['jenjang'];
+        $jenjang = Jamaah::JENJANG[$kode];
         $namaBulan = $this->namaBulan($bulan);
         $belum = array_diff_key(Jamaah::JENJANG, $this->laporan($kelompok, $bulan)->all());
         $sesi = ['koordinator' => $sesi['koordinator'], 'bulan' => $sesi['bulan'], 'revisi' => false,
             'langkah' => $belum ? 'jenjang' : 'menu'];
+        $saran = $this->saranMunaqosah($kelompok, $kode, $bulan);
+        if ($saran) {
+            $sesi['mq_saran'] = $saran;
+        }
 
         return "✅ Laporan *{$jenjang}* {$namaBulan} tersimpan. Jazakumullah khoiron 🙏\n\n"
+            .($saran ? "🎓 Hasil munaqosah {$jenjang} belum dilaporkan. Balas *munaqosah* untuk mengisinya.\n\n" : '')
             .self::belumDilapor(Jamaah::JENJANG, $belum);
+    }
+
+    /** Isian awal menu munaqosah, atau null bila bulan/jenjang itu tak bermunaqosah atau hasilnya sudah dilapor. */
+    private function saranMunaqosah(Kelompok $kelompok, string $jenjang, Carbon $bulan): ?array
+    {
+        $semester = [12 => 1, 6 => 2][$bulan->month] ?? null;
+        if (! $semester || ! isset(LaporanMunaqosah::JENJANG[$jenjang])) {
+            return null;
+        }
+        $tp = SimpanLaporanBulanan::tahunPelajaran($bulan);
+        $ada = LaporanMunaqosah::where('kelompok_id', $kelompok->id)->where('tahun_pelajaran', $tp)
+            ->where('semester', $semester)->where('jenjang', $jenjang)->exists();
+
+        return $ada ? null : compact('semester', 'jenjang', 'tp');
+    }
+
+    /** Kode pilihan dari "2", "2." atau "2 Kelas 1"; teks di belakang angka harus cocok dengan pilihan nomor itu. */
+    public static function pilihan(array $daftar, string $pesan): ?string
+    {
+        if (! preg_match('/^(\d{1,2})(?:[\s.):-]+(.*))?$/sD', trim($pesan), $m)) {
+            return null;
+        }
+        $kode = array_keys($daftar)[(int) $m[1] - 1] ?? null;
+        $rapi = fn (string $teks) => preg_replace('/[^a-z0-9]/', '', strtolower($teks));
+        $teks = $rapi($m[2] ?? '');
+
+        return $kode && ($teks === '' || (preg_match('/[a-z]/', $teks) && str_contains($rapi($daftar[$kode]), $teks)))
+            ? $kode : null;
     }
 
     public static function belumDilapor(array $jenjang, array $belum): string
