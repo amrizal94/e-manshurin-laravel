@@ -483,13 +483,24 @@ class AbsenAcaraWaTest extends TestCase
         $this->assertDatabaseCount('peserta_acaras', 0);
     }
 
-    public function test_menu_materi_memuat_empat_tautan_termasuk_khot_pegon(): void
+    public function test_menu_materi_memuat_lima_tautan_termasuk_panduan_raport(): void
     {
         $menu = $this->kirim('materi');
 
-        $this->assertSame(4, preg_match_all('/^\d\. .+\nhttps:\/\/\S+$/m', $menu));
-        $this->assertStringEndsWith("/storage/materi/khot-pegon.pdf\n\nTekan link di atas untuk membuka materinya.", $menu);
+        $this->assertSame(5, preg_match_all('/^\d\. .+\nhttps:\/\/\S+$/m', $menu));
+        $this->assertStringEndsWith("/storage/materi/panduan-raport.pdf\n\nTekan link di atas untuk membuka materinya.", $menu);
         $this->assertSame($menu, $this->kirim('Link'));
+    }
+
+    public function test_kata_raport_dibalas_panduan_raport_saja(): void
+    {
+        foreach (['raport', 'Rapor', 'nilai', 'nilai raport', 'Hasil akhir', 'panduan raport'] as $kata) {
+            $balasan = $this->kirim($kata);
+            $this->assertStringStartsWith('Panduan mengisi nilai raport', $balasan);
+            $this->assertStringContainsString('/storage/materi/panduan-raport.pdf', $balasan);
+            $this->assertStringNotContainsString('khot-pegon', $balasan);
+        }
+        $this->assertStringNotContainsString('panduan-raport', $this->kirim('nilai 80'));
     }
 
     public function test_rekap_mengirim_pdf_ke_pengirim_asli_dan_membatasi_pengiriman(): void

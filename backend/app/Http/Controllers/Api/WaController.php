@@ -44,6 +44,7 @@ class WaController extends Controller
         2 => "2. Video 29 karakter\nhttps://s.id/video29k",
         3 => "3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik",
         4 => "4. Materi menulis khot & pegon munaqosah semester 1 (Kelas 1-3)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/khot-pegon.pdf",
+        5 => "5. Panduan mengisi nilai raport Caberawit semester 1 (masa transisi)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/panduan-raport.pdf",
     ];
 
     private const TANPA_KODE = "Kodenya belum ditulis 🙏 Kode berisi 6 huruf/angka, minta ke pengurus desa.\n"
@@ -59,6 +60,7 @@ class WaController extends Controller
         ."- *daftar KODE* = mendaftar sebagai koordinator kelompok\n"
         ."- *menu* = laporan bulanan & munaqosah (khusus koordinator terdaftar)\n"
         ."- *materi* = link materi sosialisasi munaqosah\n"
+        ."- *raport* = panduan mengisi nilai raport\n"
         .'Silakan ketik salah satu pilihan di atas ya.';
 
     /**
@@ -127,6 +129,14 @@ class WaController extends Controller
             }
 
             return response()->json(['success' => true, 'message' => $menu]);
+        }
+
+        if (preg_match('/^(?:(?:isi|nilai|panduan)\s+)?(?:rapor|raport|nilai|hasil akhir)$/iD', $pesan)) {
+            $panduan = "Panduan mengisi nilai raport 🙏\n\n".Str::after(self::MATERI[5], '5. ')
+                ."\n\nTekan link di atas untuk membukanya. Materi lain: ketik *materi*.";
+            $this->balas($dari, $panduan);
+
+            return response()->json(['success' => true, 'message' => $panduan]);
         }
 
         if (preg_match('/^izin\b\s*(.*)/is', $pesan, $m)) {

@@ -33,6 +33,7 @@ class WaApiTest extends TestCase
         ."- *daftar KODE* = mendaftar sebagai koordinator kelompok\n"
         ."- *menu* = laporan bulanan & munaqosah (khusus koordinator terdaftar)\n"
         ."- *materi* = link materi sosialisasi munaqosah\n"
+        ."- *raport* = panduan mengisi nilai raport\n"
         .'Silakan ketik salah satu pilihan di atas ya.';
 
     private Kelompok $kelompok;
