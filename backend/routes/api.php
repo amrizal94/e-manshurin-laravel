@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\RekapMunaqosahController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WaController;
+use App\Support\Materi;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login']);
@@ -114,6 +115,11 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/santri', 'santri'); // sebelum '/'
             Route::get('/', 'index');
         });
+
+        // Kurikulum: link materi & panduan, daftar yang sama dengan bot WA. Terbaru di atas.
+        Route::get('/kurikulum/materi', fn () => response()->json([
+            'success' => true, 'message' => 'Daftar materi', 'data' => array_reverse(Materi::DAFTAR),
+        ]));
     });
 
     // Kiosk (role absensi) ikut membaca ini untuk teks suaranya; yang mengubah tetap admin.

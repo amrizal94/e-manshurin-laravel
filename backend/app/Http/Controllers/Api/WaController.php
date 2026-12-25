@@ -12,6 +12,7 @@ use App\Models\Setting;
 use App\Support\AbsenAcaraWa;
 use App\Support\BotAdminWa;
 use App\Support\BotLaporanWa;
+use App\Support\Materi;
 use App\Support\NomorWa;
 use App\Support\RekapAcaraPdf;
 use App\Support\RekapMunaqosahPdf;
@@ -38,14 +39,6 @@ class WaController extends Controller
      */
     private const NAMA_KEMBAR = "Ada lebih dari satu jamaah dengan nama itu, jadi izinnya belum bisa dicatat.\n\n"
         . "Tulis nama lengkapnya sesuai data, atau minta petugas kelompok yang mencatatkan izinnya. Terima kasih 🙏";
-
-    private const MATERI = [
-        1 => "1. Materi sosialisasi munaqosah dan raport Caberawit\nhttps://s.id/munaqqosyah",
-        2 => "2. Video 29 karakter\nhttps://s.id/video29k",
-        3 => "3. Kurikulum Generus Kediri Selatan 1\nhttps://s.id/kurtendik",
-        4 => "4. Materi menulis khot & pegon munaqosah semester 1 (Kelas 1-3)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/khot-pegon.pdf",
-        5 => "5. Panduan mengisi nilai raport Caberawit semester 1 (masa transisi)\nhttps://emanshurin.kreasikaryaarjuna.co.id/storage/materi/panduan-raport.pdf",
-    ];
 
     private const TANPA_KODE = "Kodenya belum ditulis 🙏 Kode berisi 6 huruf/angka, minta ke pengurus desa.\n"
         .'Kirim seperti contoh ini: *daftar AB23CD*.';
@@ -121,7 +114,7 @@ class WaController extends Controller
 
         $kunciMateri = 'wa:materi:'.hash_hmac('sha256', $nomor, config('app.key'));
         if (preg_match('/^(link|tautan|(?:materi|soal|kisi(?:[-\s]kisi)?)(?:\s+'.BotLaporanWa::MUNAQOSAH.')?)$/iD', $pesan)) {
-            $menu = "Materi Sosialisasi Munaqosah & Raport 🙏\n\n".implode("\n\n", self::MATERI)
+            $menu = "Materi Sosialisasi Munaqosah & Raport 🙏\n\n".implode("\n\n", array_map(Materi::teks(...), array_keys(Materi::DAFTAR)))
                 ."\n\nTekan link di atas untuk membuka materinya.";
             $this->balas($dari, $menu);
             if ($nomor !== '') {
@@ -132,7 +125,8 @@ class WaController extends Controller
         }
 
         if (preg_match('/^(?:(?:isi|nilai|panduan)\s+)?(?:rapor|raport|nilai|hasil akhir)$/iD', $pesan)) {
-            $panduan = "Panduan mengisi nilai raport 🙏\n\n".Str::after(self::MATERI[5], '5. ')
+            $materi = Materi::DAFTAR[Materi::PANDUAN_RAPORT];
+            $panduan = "{$materi['judul']} 🙏\n{$materi['url']}"
                 ."\n\nTekan link di atas untuk membukanya. Materi lain: ketik *materi*.";
             $this->balas($dari, $panduan);
 
@@ -162,8 +156,8 @@ class WaController extends Controller
                 }
             } elseif ($daftar->isNotEmpty()) {
                 $balasan = $bot->balas($daftar, $pesan);
-            } elseif ($botAktif && isset(self::MATERI[$pesan]) && Cache::has($kunciMateri)) {
-                $balasan = self::MATERI[$pesan];
+            } elseif ($botAktif && isset(Materi::DAFTAR[$pesan]) && Cache::has($kunciMateri)) {
+                $balasan = Materi::teks((int) $pesan);
             } elseif ($botAktif && strtolower($pesan) === 'kode') {
                 $balasan = self::TANPA_KODE;
             } elseif ($botAktif && preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.BotLaporanWa::MUNAQOSAH.'$/iD', $pesan)) {

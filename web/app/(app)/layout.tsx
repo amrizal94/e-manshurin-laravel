@@ -49,6 +49,7 @@ const GRUP_NAV: GrupNav[] = [
       { href: "/kurikulum/munaqosah", label: "Munaqosah" },
       { href: "/kurikulum/laporan", label: "Laporan Bulanan" },
       { href: "/kurikulum/rekap", label: "Rekap Kurikulum" },
+      { href: "/kurikulum/materi", label: "Materi & Panduan" },
     ],
   },
   {
