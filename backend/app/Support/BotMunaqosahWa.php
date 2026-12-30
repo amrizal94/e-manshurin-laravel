@@ -119,6 +119,26 @@ class BotMunaqosahWa
             .'Balas *ya* untuk simpan, atau *ubah 4* untuk memperbaiki isian nomor 4.';
     }
 
+    /** Hasil munaqosah satu kelompok, supaya koordinator bisa memeriksa sendiri. */
+    public function rekap(Kelompok $kelompok): string
+    {
+        $rekap = RekapMunaqosah::hitung(collect([['id' => $kelompok->id, 'nama' => $kelompok->nama]]), RekapMunaqosah::berjalan());
+        $k = $rekap['baris'][0];
+        $baris = ["📊 *Munaqosah {$kelompok->nama} · Semester {$rekap['semester']}*"];
+        foreach ($k['rincian'] as $r) {
+            if ($r['status'] !== 'Sudah lapor') {
+                continue;
+            }
+            $baris[] = "✅ {$r['jenjang']}: ".($r['peserta'] === 0 ? 'tidak ada peserta'
+                : "peserta {$r['peserta']}, lulus {$r['lulus']}, mengulang {$r['mengulang']}, tidak hadir {$r['tidak_hadir']}");
+        }
+        if ($k['belum']) {
+            $baris[] = '❌ Belum lapor: '.implode(', ', $k['belum']);
+        }
+
+        return implode("\n", $baris);
+    }
+
     private function pertanyaan(array $sesi): string
     {
         $no = $sesi['mq']['no'];

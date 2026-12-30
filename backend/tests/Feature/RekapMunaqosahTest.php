@@ -93,7 +93,9 @@ class RekapMunaqosahTest extends TestCase
             ->assertJsonPath('data.ringkasan.peserta', 12);
         $this->getJson(self::URL.'?tahun_pelajaran=2024%2F2025')->assertOk()
             ->assertJsonPath('data.pilihan_tp', ['2026/2027', '2025/2026', '2024/2025']);
-        $this->travelTo(Carbon::parse('2026-12-31 18:00:00', 'UTC'));
+        $this->travelTo(Carbon::parse('2026-12-31 18:00:00', 'UTC')); // 1 Januari WIB
+        $this->getJson(self::URL)->assertOk()->assertJsonPath('data.semester', 1);
+        $this->travelTo(Carbon::parse('2027-01-31 18:00:00', 'UTC')); // 1 Februari WIB = semester 2
         $this->getJson(self::URL)->assertOk()->assertJsonPath('data.semester', 2)->assertJsonPath('data.ringkasan.peserta', 9);
         $this->getJson('/api/dashboard')->assertOk()->assertJsonPath('data.munaqosah.semester', 2)
             ->assertJsonPath('data.munaqosah.lengkap', 0);

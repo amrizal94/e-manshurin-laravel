@@ -20,7 +20,8 @@ class RekapMunaqosah
 
         return [
             'tahun_pelajaran' => SimpanLaporanBulanan::tahunPelajaran($awal),
-            'semester' => $awal->month >= 7 ? 1 : 2,
+            // Januari masih Semester 1: laporan yang menyusul tetap tampil.
+            'semester' => $awal->month >= 7 || $awal->month === 1 ? 1 : 2,
         ];
     }
 

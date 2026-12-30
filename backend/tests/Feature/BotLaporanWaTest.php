@@ -10,6 +10,7 @@ use App\Models\Kegiatan;
 use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
 use App\Models\LaporanBulanan;
+use App\Models\LaporanMunaqosah;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\BotLaporanWa;
@@ -211,7 +212,8 @@ class BotLaporanWaTest extends TestCase
 
         $this->assertStringContainsString('Isi ulang dan timpa?', $this->kirim('1'));
         $this->kirim('menu');
-        $this->assertSame("📊 *Kelompok Uji · Desember 2026*\n✅ PAUD-TK: hadir 10,5/12, materi 85,5%\n"
+        $this->assertSame("📊 *Munaqosah Kelompok Uji · Semester 1*\n❌ Belum lapor: PAUD-TK, Kelas 1, Kelas 2, Kelas 3, Kelas 4, Kelas 5, Kelas 6\n\n"
+            ."📊 *Kelompok Uji · Desember 2026*\n✅ PAUD-TK: hadir 10,5/12, materi 85,5%\n"
             ."❌ Belum lapor: Caberawit Kelas 1\nTerlapor 1 dari 2 jenjang aktif.", $this->kirim('3'));
     }
 
@@ -327,6 +329,30 @@ class BotLaporanWaTest extends TestCase
             'peserta' => 5, 'lulus' => 4, 'mengulang' => 1, 'tidak_hadir' => 0, 'catatan' => 'Fatih hafalan perlu dibimbing',
         ]);
         $this->assertStringContainsString('Balas angka:', $this->kirim('menu'));
+    }
+
+    public function test_koordinator_cek_rekap_munaqosah_sendiri_tanpa_mengganggu_isian(): void
+    {
+        $kedua = $this->duaKelompok();
+        $luar = Kelompok::create(['desa_id' => $kedua->desa_id, 'nama' => 'Rahasia']);
+        foreach ([[$this->kelompok, 'paud_tk', 11, 10], [$this->kelompok, 'caberawit_2', 0, 0], [$luar, 'paud_tk', 99, 99]] as [$k, $jenjang, $peserta, $lulus]) {
+            LaporanMunaqosah::create(['kelompok_id' => $k->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => $jenjang,
+                'peserta' => $peserta, 'lulus' => $lulus, 'mengulang' => 0, 'tidak_hadir' => $peserta - $lulus]);
+        }
+        $harapan = "📊 *Munaqosah Kelompok Uji · Semester 1*\n✅ PAUD-TK: peserta 11, lulus 10, mengulang 0, tidak hadir 1\n"
+            ."✅ Kelas 2: tidak ada peserta\n❌ Belum lapor: Kelas 1, Kelas 3, Kelas 4, Kelas 5, Kelas 6\n\n"
+            ."📊 *Munaqosah Kedua · Semester 1*\n❌ Belum lapor: PAUD-TK, Kelas 1, Kelas 2, Kelas 3, Kelas 4, Kelas 5, Kelas 6\n\n"
+            .'Melengkapi atau membetulkan: ketik *menu*, lalu pilih *4*.';
+        $this->assertSame($harapan, $this->kirim('Rekap munaqosah'));
+
+        foreach (['menu', '1', '4', '1', '2'] as $pesan) {
+            $this->kirim($pesan);
+        }
+        $this->assertSame($harapan, $this->kirim('rekap hasil munaqosyah'));
+        $this->assertStringContainsString('[4/7]', $this->kirim('5'));
+        $this->kirim('menu');
+        $this->kirim('1');
+        $this->assertStringContainsString('Munaqosah Kelompok Uji', $this->kirim('rekap'));
     }
 
     private function isiPaud(): string

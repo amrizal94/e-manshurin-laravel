@@ -87,6 +87,7 @@ class BotAdminWaTest extends TestCase
         $this->assertSame("📊 *Laporan bulanan · Januari 2027*\nSudah lapor: 1 dari 3 kelompok\n\n"
             ."*Desa Uji 1/3*\n✅ Mawar\n❌ Kelompok Uji, Melati\n\nBalas *lalu* untuk bulan lalu, atau *menu*.", $this->kirim('1'));
 
+        $this->travelTo(Carbon::parse('2027-01-31 18:00:00', 'UTC')); // 1 Februari WIB = semester 2
         foreach (array_keys(LaporanMunaqosah::JENJANG) as $kode) {
             foreach ([$this->kelompok, $kedua] as $k) {
                 LaporanMunaqosah::create([
@@ -103,6 +104,7 @@ class BotAdminWaTest extends TestCase
 
     public function test_munaqosah_hanya_mengirim_pdf(): void
     {
+        $this->travelTo(Carbon::parse('2027-01-31 18:00:00', 'UTC')); // 1 Februari WIB = semester 2
         $this->kirim('2');
 
         Http::assertSentCount(1);
@@ -137,6 +139,7 @@ class BotAdminWaTest extends TestCase
 
     public function test_nama_dan_catatan_di_pdf_di_escape(): void
     {
+        $this->travelTo(Carbon::parse('2027-01-31 18:00:00', 'UTC')); // 1 Februari WIB = semester 2
         $this->kelompok->update(['nama' => '<b>Melati</b>']);
         LaporanMunaqosah::create([
             'kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 2,
@@ -197,11 +200,15 @@ class BotAdminWaTest extends TestCase
 
     public function test_admin_memilih_semester_munaqosah(): void
     {
-        // setUp: 1 Januari WIB = semester 2 berjalan, laporan semester 1 terlambat masuk.
+        // Laporan semester 1 terlambat masuk: Januari tetap semester 1, semester 2 mulai 1 Februari WIB.
         $tp = \App\Support\RekapMunaqosah::berjalan()['tahun_pelajaran'];
         LaporanMunaqosah::create(['kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => $tp, 'semester' => 1,
             'jenjang' => 'paud_tk', 'peserta' => 7, 'lulus' => 2, 'mengulang' => 5, 'tidak_hadir' => 0]);
 
+        $this->assertStringContainsString('Semester 1*', $this->kirim('rekap munaqosah'));
+        $this->travelTo(Carbon::parse('2027-01-31 16:59:00', 'UTC'));
+        $this->assertStringContainsString('Semester 1*', $this->kirim('rekap munaqosah'));
+        $this->travelTo(Carbon::parse('2027-01-31 18:00:00', 'UTC')); // 1 Februari WIB = semester 2
         $kini = $this->kirim('rekap munaqosah');
         $this->assertStringContainsString('Semester 2*', $kini);
         $this->assertStringContainsString('Peserta 0', $kini);

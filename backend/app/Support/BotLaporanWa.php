@@ -62,6 +62,12 @@ class BotLaporanWa
             return 'Sesi dibatalkan. Ketik *menu* untuk mulai.';
         }
 
+        // Cek mandiri: semua kelompok nomor ini sekaligus, isian yang sedang berjalan tidak terganggu.
+        if (preg_match('/^rekap\s+(?:hasil\s+)?'.self::MUNAQOSAH.'$/D', $perintah)) {
+            return Kelompok::findMany($daftar->pluck('kelompok_id'))->map(fn ($k) => $this->munaqosah->rekap($k))->implode("\n\n")
+                ."\n\nMelengkapi atau membetulkan: ketik *menu*, lalu pilih *4*.";
+        }
+
         $koordinator = $daftar->firstWhere('id', $sesi['koordinator'] ?? null);
         if ($daftar->count() > 1 && ($perintah === 'menu' || ! $koordinator)) {
             $ids = $daftar->pluck('id')->all();
@@ -90,7 +96,7 @@ class BotLaporanWa
             $perintah = match ($perintah) {
                 'lapor bulanan' => '1',
                 'revisi laporan' => '2',
-                'rekap kelompok saya' => '3',
+                'rekap', 'rekap kelompok saya' => '3',
                 default => preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah) ? '4' : $perintah,
             };
         }
@@ -161,7 +167,8 @@ class BotLaporanWa
         $sesi['bulan_ini'] = $sekarang->format('Y-m');
         $sesi['bulan'] = $sekarang->subMonth()->format('Y-m');
         if ($pesan === '3') {
-            return $this->rekap($kelompok, $this->bulan($sesi));
+            // Rekap bulanan terakhir: ajakan "Balas *1*" di ujungnya hanya untuk laporan bulanan.
+            return $this->munaqosah->rekap($kelompok)."\n\n".$this->rekap($kelompok, $this->bulan($sesi));
         }
 
         $sesi['revisi'] = $pesan === '2';
