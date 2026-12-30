@@ -30,6 +30,8 @@ class BotLaporanWa
         11 => ['tindak_lanjut', 'Tindak lanjut'],
     ];
 
+    private const PILIHAN_REVISI = "Mau revisi yang mana?\n1. Laporan bulanan\n2. Hasil munaqosah\n\nBalas angka 1 atau 2.";
+
     public function __construct(private SimpanLaporanBulanan $simpan, private BotMunaqosahWa $munaqosah) {}
 
     /** @param Collection<int, KoordinatorWa> $daftar */
@@ -116,6 +118,7 @@ class BotLaporanWa
 
         $balasan = $perintah === 'menu' ? $this->menu($kelompok, $daftar->count() > 1) : match ($sesi['langkah']) {
             'menu' => $this->pilihMenu($kelompok, $sesi, $perintah),
+            'revisi' => $this->pilihRevisi($sesi, $perintah),
             'bulan' => $this->pilihBulan($kelompok, $sesi, $perintah),
             'jenjang' => $this->pilihJenjang($kelompok, $sesi, $perintah),
             'timpa' => $perintah === 'ya'
@@ -124,7 +127,7 @@ class BotLaporanWa
             'isian' => $this->isi($kelompok, $sesi, $pesan),
             'ringkasan' => $this->periksa($kelompok, $sesi, $perintah),
             'lanjut' => $this->lanjut($kelompok, $sesi, $perintah),
-            'mq' => $this->munaqosah->isi($sesi, $pesan),
+            'mq' => $this->munaqosah->isi($kelompok, $sesi, $pesan),
             'mq_ringkasan' => $this->munaqosah->periksa($koordinator, $kelompok, $sesi, $perintah),
         };
         Cache::put($kunci, $sesi, 30 * 60);
@@ -172,6 +175,26 @@ class BotLaporanWa
         }
 
         $sesi['revisi'] = $pesan === '2';
+        // Belum pernah lapor munaqosah = tidak perlu ditanya jenis revisinya.
+        if ($sesi['revisi'] && LaporanMunaqosah::where('kelompok_id', $kelompok->id)
+            ->where('tahun_pelajaran', SimpanLaporanBulanan::tahunPelajaran(now(config('app.zona_lokal'))->startOfMonth()))->exists()) {
+            $sesi['langkah'] = 'revisi';
+
+            return self::PILIHAN_REVISI;
+        }
+        $sesi['langkah'] = 'bulan';
+
+        return $this->pertanyaanBulan($sesi);
+    }
+
+    private function pilihRevisi(array &$sesi, string $pesan): string
+    {
+        if ($pesan === '2' || preg_match('/^(?:lapor\s+)?(?:hasil\s+)?'.self::MUNAQOSAH.'$/D', $pesan)) {
+            return $this->munaqosah->mulai($sesi);
+        }
+        if (! in_array($pesan, ['1', 'bulanan', 'laporan bulanan'], true)) {
+            return $this->galat(self::PILIHAN_REVISI, 'Balas dengan angka 1 atau 2.');
+        }
         $sesi['langkah'] = 'bulan';
 
         return $this->pertanyaanBulan($sesi);

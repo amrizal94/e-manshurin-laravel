@@ -323,7 +323,7 @@ class BotLaporanWaTest extends TestCase
         $hasil = $this->kirim('ya');
         $this->assertStringContainsString('laporan hasil munaqosah Kelas 2 Semester 1 kelompok Kelompok Uji tersimpan', $hasil);
         $this->assertStringContainsString("2. Kelas 1\n4. Kelas 3", $hasil);
-        $this->assertStringContainsString('[3/7]', $this->kirim('3'));
+        $this->assertStringContainsString('Laporan ini sudah tersimpan.', $this->kirim('3'));
         $this->assertDatabaseHas('laporan_munaqosahs', [
             'kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => 'caberawit_2',
             'peserta' => 5, 'lulus' => 4, 'mengulang' => 1, 'tidak_hadir' => 0, 'catatan' => 'Fatih hafalan perlu dibimbing',
@@ -353,6 +353,54 @@ class BotLaporanWaTest extends TestCase
         $this->kirim('menu');
         $this->kirim('1');
         $this->assertStringContainsString('Munaqosah Kelompok Uji', $this->kirim('rekap'));
+    }
+
+    public function test_revisi_munaqosah_cukup_ubah_angka_yang_salah(): void
+    {
+        $this->koordinator();
+        $this->kirim('menu');
+        $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('2'));
+        foreach ([['caberawit_4', 6, 6], ['caberawit_5', 3, 3]] as [$jenjang, $peserta, $lulus]) {
+            LaporanMunaqosah::create(['kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => $jenjang,
+                'peserta' => $peserta, 'lulus' => $lulus, 'mengulang' => 0, 'tidak_hadir' => 0, 'catatan' => 'Catatan lama']);
+        }
+        $this->kirim('menu');
+        $this->assertSame("Mau revisi yang mana?\n1. Laporan bulanan\n2. Hasil munaqosah\n\nBalas angka 1 atau 2.", $this->kirim('2'));
+        $this->assertStringContainsString('Balas dengan angka 1 atau 2.', $this->kirim('7'));
+        $this->assertStringContainsString('[1/7]', $this->kirim('2'));
+        $this->kirim('1');
+        $tampil = $this->kirim('5');
+        $this->assertStringContainsString('3 Peserta 6 · 4 Lulus 6 · 5 Mengulang 0 · 6 Tidak hadir 0', $tampil);
+        $this->assertStringContainsString('Laporan ini sudah tersimpan. Kalau sudah benar, ketik *menu*.', $tampil);
+        $this->assertStringNotContainsString('Balas *ya*', $tampil.$this->kirim('halo'));
+
+        $this->assertStringContainsString('[4/7]', $this->kirim('ubah 4'));
+        $this->kirim('5');
+        $this->kirim('0');
+        $ringkasan = $this->kirim('1');
+        $this->assertStringContainsString('4 Lulus 5 · 5 Mengulang 0 · 6 Tidak hadir 1', $ringkasan);
+        $this->assertStringContainsString('7 Catatan: Catatan lama', $ringkasan);
+        $this->assertStringContainsString('tersimpan', $this->kirim('ya'));
+        $this->assertDatabaseHas('laporan_munaqosahs', ['jenjang' => 'caberawit_4', 'peserta' => 6, 'lulus' => 5, 'tidak_hadir' => 1, 'catatan' => 'Catatan lama']);
+
+        // Ganti jenjang dari laporan tersimpan membuka laporan jenjang itu, angkanya tidak tersalin.
+        $this->kirim('5');
+        $this->assertStringContainsString('[2/7]', $this->kirim('ubah 2'));
+        $this->assertStringContainsString('3 Peserta 3 · 4 Lulus 3', $this->kirim('6'));
+        $this->kirim('ubah 2');
+        $this->assertStringContainsString('[3/7] Jumlah peserta munaqosah *Kelas 6*?', $this->kirim('7'));
+        $this->assertDatabaseCount('laporan_munaqosahs', 2);
+
+        // Isian baru yang dipindah ke jenjang yang sudah dilapor: diperingatkan sebelum menimpa.
+        foreach (['2', '2', '0', '0', '-'] as $pesan) {
+            $this->kirim($pesan);
+        }
+        $this->kirim('ubah 2');
+        $this->assertStringStartsWith('⚠️ Kelas 5 Semester 1 sudah pernah dilapor. Balas *ya* = laporan lama diganti.', $this->kirim('6'));
+
+        $this->kirim('menu');
+        $this->kirim('2');
+        $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
     }
 
     private function isiPaud(): string

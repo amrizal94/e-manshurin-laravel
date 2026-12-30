@@ -25,7 +25,7 @@ class BotMunaqosahWa
         return $this->pertanyaan($sesi);
     }
 
-    public function isi(array &$sesi, string $pesan): string
+    public function isi(Kelompok $kelompok, array &$sesi, string $pesan): string
     {
         $no = $sesi['mq']['no'];
         $d = &$sesi['mq']['data'];
@@ -43,6 +43,14 @@ class BotMunaqosahWa
                 return $this->galat($sesi, 'Balas angka 1 sampai '.count(LaporanMunaqosah::JENJANG).'.');
             }
             $d['jenjang'] = $jenjang;
+            // Sudah pernah dilapor: tampilkan isinya, cukup ubah nomor yang salah.
+            if (! $sesi['mq']['ubah'] && $lama = $this->tersimpan($kelompok, $sesi)) {
+                $d = array_merge($d, $lama->only(['peserta', 'lulus', 'mengulang', 'tidak_hadir', 'catatan']));
+                $sesi['mq']['lama'] = true;
+                $sesi['langkah'] = 'mq_ringkasan';
+
+                return $this->ringkasan($sesi, $kelompok);
+            }
         } elseif ($no <= 6) {
             if (! ctype_digit($pesan) || strlen($pesan) > 3) {
                 return $this->galat($sesi, 'Balas dengan angka.');
@@ -63,11 +71,13 @@ class BotMunaqosahWa
             $d['catatan'] = $pesan === '-' ? null : mb_substr($pesan, 0, 500);
         }
 
-        // Sesudah "ubah N" lanjut berurutan (angka 3-6 saling bergantung) sampai ringkasan.
-        if ($no === 7 || ($sesi['mq']['ubah'] && $no <= 2)) {
+        // Sesudah "ubah N" lanjut berurutan hanya untuk angka 3-6 yang saling bergantung; catatan lama tetap.
+        if ($no === 7 || ($sesi['mq']['ubah'] && ($no <= 2 || $no === 6))) {
             $sesi['langkah'] = 'mq_ringkasan';
+            $timpa = $no <= 2 && $this->tersimpan($kelompok, $sesi)
+                ? '⚠️ '.LaporanMunaqosah::JENJANG[$d['jenjang']]." Semester {$d['semester']} sudah pernah dilapor. Balas *ya* = laporan lama diganti.\n\n" : '';
 
-            return $this->ringkasan($sesi);
+            return $timpa.$this->ringkasan($sesi);
         }
         $sesi['mq']['no'] = $no + 1;
 
@@ -77,18 +87,28 @@ class BotMunaqosahWa
     public function periksa(KoordinatorWa $koordinator, Kelompok $kelompok, array &$sesi, string $perintah): string
     {
         if (preg_match('/^(?:ubah\s*)?([1-7])$/D', $perintah, $m)) {
+            $no = (int) $m[1];
             $sesi['langkah'] = 'mq';
-            $sesi['mq']['no'] = (int) $m[1];
+            $sesi['mq']['no'] = $no;
             $sesi['mq']['ubah'] = true;
+            if (isset($sesi['mq']['lama']) && $no <= 2) {
+                // Ganti semester/jenjang = buka laporan lain, bukan menyalin angka laporan ini ke sana.
+                $sesi['mq']['ubah'] = false;
+                $sesi['mq']['data'] = $no === 2 ? ['semester' => $sesi['mq']['data']['semester']] : [];
+                unset($sesi['mq']['lama']);
+            }
 
             return $this->pertanyaan($sesi);
+        }
+        if ($perintah !== 'ya' && $this->belumDiubah($sesi)) {
+            return "Belum terbaca 🙏\n\n".$this->ringkasan($sesi, $kelompok);
         }
         if ($perintah !== 'ya') {
             return "Belum terbaca 🙏 Balas *ya* untuk simpan, atau *ubah 4*.\n\n".$this->ringkasan($sesi, $kelompok);
         }
 
         $d = $sesi['mq']['data'];
-        $tp = $sesi['mq']['tp'] ?? SimpanLaporanBulanan::tahunPelajaran(now(config('app.zona_lokal'))->startOfMonth());
+        $tp = $this->tahunPelajaran($sesi);
         LaporanMunaqosah::updateOrCreate(
             ['kelompok_id' => $kelompok->id, 'tahun_pelajaran' => $tp, 'semester' => $d['semester'], 'jenjang' => $d['jenjang']],
             ['koordinator_wa_id' => $koordinator->id] + array_intersect_key($d, array_flip(['peserta', 'lulus', 'mengulang', 'tidak_hadir', 'catatan'])),
@@ -116,7 +136,27 @@ class BotMunaqosahWa
             ."1 Semester {$d['semester']} · 2 ".LaporanMunaqosah::JENJANG[$d['jenjang']]."\n"
             ."3 Peserta {$d['peserta']} · 4 Lulus {$d['lulus']} · 5 Mengulang {$d['mengulang']} · 6 Tidak hadir {$d['tidak_hadir']}\n"
             .'7 Catatan: '.($d['catatan'] ?? '-')."\n"
-            .'Balas *ya* untuk simpan, atau *ubah 4* untuk memperbaiki isian nomor 4.';
+            .($this->belumDiubah($sesi)
+                ? "\nLaporan ini sudah tersimpan. Kalau sudah benar, ketik *menu*.\nKalau ada yang salah, balas *ubah* dan nomornya, contoh: *ubah 4*."
+                : 'Balas *ya* untuk simpan, atau *ubah 4* untuk memperbaiki isian nomor 4.');
+    }
+
+    private function belumDiubah(array $sesi): bool
+    {
+        return isset($sesi['mq']['lama']) && ! $sesi['mq']['ubah'];
+    }
+
+    private function tahunPelajaran(array $sesi): string
+    {
+        return $sesi['mq']['tp'] ?? SimpanLaporanBulanan::tahunPelajaran(now(config('app.zona_lokal'))->startOfMonth());
+    }
+
+    private function tersimpan(Kelompok $kelompok, array $sesi): ?LaporanMunaqosah
+    {
+        return LaporanMunaqosah::where([
+            'kelompok_id' => $kelompok->id, 'tahun_pelajaran' => $this->tahunPelajaran($sesi),
+            'semester' => $sesi['mq']['data']['semester'], 'jenjang' => $sesi['mq']['data']['jenjang'],
+        ])->first();
     }
 
     /** Hasil munaqosah satu kelompok, supaya koordinator bisa memeriksa sendiri. */
