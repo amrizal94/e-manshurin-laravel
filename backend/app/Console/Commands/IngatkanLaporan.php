@@ -8,6 +8,7 @@ use App\Models\Kelompok;
 use App\Models\LaporanMunaqosah;
 use App\Models\Setting;
 use App\Support\NomorWa;
+use App\Support\RekapMunaqosah;
 use App\Support\SimpanLaporanBulanan;
 use App\Support\WaGateway;
 use Illuminate\Console\Command;
@@ -63,8 +64,15 @@ class IngatkanLaporan extends Command
                     '{bulan}' => $namaBulan,
                     '{batas}' => $batas,
                 ]);
-            } elseif ($ingatkanSebagian && $kurang = $this->kurang($grup, $bulan)) {
-                $pesan = "Assalamualaikum 🙏 Laporan {$namaBulan} kelompok *{$grup->nama}* sudah masuk {$grup->laporanBulanan->count()} jenjang, terima kasih.\n"
+                // Yang sudah lapor munaqosah mengira laporan bulanannya ikut beres: akui dulu, baru tagih.
+                if ($masuk = RekapMunaqosah::jenjangMasuk($grup->id, $bulan)) {
+                    $semua = count(LaporanMunaqosah::JENJANG);
+                    $terima = 'Hasil munaqosah sudah kami terima'.($masuk < $semua ? " {$masuk} dari {$semua} jenjang" : '').", terima kasih.\n\n";
+                    $pesan = preg_replace('/^([^\n]{0,40}?🙏)\s*/u', '$1 '.$terima, $pesan, 1, $adaSalam);
+                    $pesan = $adaSalam ? $pesan : $terima.$pesan;
+                }
+            } elseif ($ingatkanSebagian && $kurang = self::kurang($grup, $bulan)) {
+                $pesan = "Assalamualaikum 🙏 Laporan bulanan {$namaBulan} kelompok *{$grup->nama}* sudah masuk {$grup->laporanBulanan->count()} jenjang, terima kasih.\n"
                     .'Yang belum: '.implode(', ', $kurang).'.'
                     .($sekarang->day <= (int) $batas ? "\nBatas lapor tgl {$batas}." : '')
                     ."\n\nBalas *1* untuk melanjutkan.";
@@ -94,7 +102,7 @@ class IngatkanLaporan extends Command
     }
 
     /** Jenjang yang diketahui ada santrinya (data jamaah atau peserta munaqosah) tetapi belum dilaporkan bulan ini. */
-    private function kurang(Kelompok $kelompok, Carbon $bulan): array
+    public static function kurang(Kelompok $kelompok, Carbon $bulan): array
     {
         $ada = Jamaah::where('kelompok_id', $kelompok->id)->where('aktif', true)->whereNotNull('jenjang')->distinct()->pluck('jenjang')
             ->merge(LaporanMunaqosah::where('kelompok_id', $kelompok->id)->where('peserta', '>', 0)

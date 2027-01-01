@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\LaporanMunaqosah;
 use Generator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class RekapMunaqosah
@@ -23,6 +24,14 @@ class RekapMunaqosah
             // Januari masih Semester 1: laporan yang menyusul tetap tampil.
             'semester' => $awal->month >= 7 || $awal->month === 1 ? 1 : 2,
         ];
+    }
+
+    /** Jumlah jenjang yang sudah lapor munaqosah pada semester bulan laporan itu. */
+    public static function jenjangMasuk(int $kelompokId, Carbon $bulan): int
+    {
+        return LaporanMunaqosah::where('kelompok_id', $kelompokId)
+            ->where('tahun_pelajaran', SimpanLaporanBulanan::tahunPelajaran($bulan))
+            ->where('semester', $bulan->month >= 7 ? 1 : 2)->count();
     }
 
     public static function kelompok(Builder $cakupan): Collection

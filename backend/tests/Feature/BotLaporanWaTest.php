@@ -804,4 +804,45 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringEndsWith('Balas *1* untuk mulai lapor.', $kosong);
         $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
     }
+
+    public function test_merasa_sudah_lapor_dijawab_dengan_keadaan_dua_laporan(): void
+    {
+        $this->koordinator();
+        foreach (array_keys(LaporanMunaqosah::JENJANG) as $jenjang) {
+            LaporanMunaqosah::create(['kelompok_id' => $this->kelompok->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => $jenjang,
+                'peserta' => 1, 'lulus' => 1, 'mengulang' => 0, 'tidak_hadir' => 0]);
+        }
+        $harapan = "📋 *Kelompok Uji*\n✅ Hasil munaqosah: sudah lengkap\n❌ Laporan bulanan Desember 2026: belum masuk\n\n"
+            ."Laporan bulanan dan hasil munaqosah dilaporkan terpisah 🙏\n\nBalas *1* untuk mengisi laporan bulanan.";
+        $this->assertSame($harapan, $this->kirim('La Niki pak udah laporan'));
+        $this->kirim('1');
+        $this->kirim('1'); // sedang memilih jenjang
+        $this->assertSame($harapan, $this->kirim('Laporan sampun masuk pak'));
+        $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
+
+        // Di tengah isian kalimat yang sama adalah jawaban.
+        $this->kirim('1');
+        $this->kirim('1');
+        $this->assertStringContainsString('[2/11]', $this->kirim('Bu Sudah Laporan'));
+
+        $this->assertStringContainsString('BELUM TERSIMPAN', $this->kirim('menu'));
+        $this->kirim('menu');
+        LaporanBulanan::create([
+            'kelompok_id' => $this->kelompok->id, 'jenjang' => 'paud_tk', 'bulan' => '2026-12-01',
+            'tahun_pelajaran' => '2026/2027', 'guru_nama' => 'Guru', 'jumlah_santri' => 8,
+            'pertemuan_terlaksana' => 3, 'rata_hadir' => 7, 'kendala' => LaporanBulanan::KENDALA[0],
+            'uraian' => '', 'tindak_lanjut' => '',
+        ]);
+        $this->assertStringContainsString('masuk 1 jenjang, belum Kelas 1,', $this->kirim('sudah lapor'));
+        LaporanMunaqosah::query()->update(['peserta' => 0, 'lulus' => 0]);
+        $this->assertStringEndsWith('Terima kasih 🙏 Ketik *menu* untuk pilihan lain.', $this->kirim('sudah lapor'));
+        LaporanMunaqosah::where('jenjang', 'paud_tk')->delete();
+        $this->assertStringEndsWith('Balas *4* untuk mengisi hasil munaqosah.', $this->kirim('sudah dilaporkan pak'));
+        $this->assertStringContainsString('[1/6]', $this->kirim('4'));
+        $this->kirim('batal');
+        $this->assertStringStartsWith('Assalamualaikum', $this->kirim('belum lapor'));
+
+        $this->travelTo(Carbon::parse('2027-03-02 01:00:00', 'UTC'));
+        $this->assertSame("📋 *Kelompok Uji*\n❌ Laporan bulanan Februari 2027: belum masuk\n\nBalas *1* untuk mengisi laporan bulanan.", $this->kirim('sudah lapor'));
+    }
 }

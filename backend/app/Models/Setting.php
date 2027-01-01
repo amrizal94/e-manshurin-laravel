@@ -78,8 +78,8 @@ class Setting extends Model
         self::PENGINGAT_TANGGAL => '1,3,4',
         self::PENGINGAT_JAM => '08:00',
         self::BATAS_LAPOR_TGL => '3',
-        self::PENGINGAT_TEKS => 'Assalamualaikum 🙏 Kelompok *{kelompok}* belum melapor bulan {bulan}. Batas lapor tgl {batas}. Balas *1* untuk mulai.',
-        self::PENGINGAT_TEKS_AKHIR => 'Pengingat terakhir 🙏 Laporan {bulan} kelompok *{kelompok}* belum masuk. Balas *1* untuk mengisi sekarang.',
+        self::PENGINGAT_TEKS => 'Assalamualaikum 🙏 *Laporan bulanan* {bulan} kelompok *{kelompok}* belum masuk. Batas lapor tgl {batas}. Balas *1* untuk mulai.',
+        self::PENGINGAT_TEKS_AKHIR => 'Pengingat terakhir 🙏 *Laporan bulanan* {bulan} kelompok *{kelompok}* belum masuk. Balas *1* untuk mengisi sekarang.',
         self::PENGINGAT_NOMOR_UJI => '',
     ];
 

@@ -97,7 +97,7 @@ class IngatkanLaporanTest extends TestCase
 
         Carbon::setTestNow(Carbon::parse('2026-12-31 17:30:00', 'UTC'));
         $this->artisan('laporan:ingatkan')->assertSuccessful();
-        Http::assertSent(fn ($request) => $request['message'] === 'Assalamualaikum 🙏 Kelompok *Kelompok A* belum melapor bulan Desember 2026. Batas lapor tgl 8. Balas *1* untuk mulai.');
+        Http::assertSent(fn ($request) => $request['message'] === 'Assalamualaikum 🙏 *Laporan bulanan* Desember 2026 kelompok *Kelompok A* belum masuk. Batas lapor tgl 8. Balas *1* untuk mulai.');
 
         Carbon::setTestNow(Carbon::parse('2027-01-04 18:00:00', 'UTC'));
         $this->artisan('laporan:ingatkan')->assertSuccessful();
@@ -148,12 +148,35 @@ class IngatkanLaporanTest extends TestCase
         $this->artisan('laporan:ingatkan')->assertSuccessful();
         $this->artisan('laporan:ingatkan')->assertSuccessful();
         Http::assertSentCount(1);
-        Http::assertSent(fn ($r) => $r['target'] === '628000000031' && $r['message'] === "Assalamualaikum 🙏 Laporan Desember 2026 kelompok *Sebagian* sudah masuk 1 jenjang, terima kasih.\nYang belum: Kelas 1, Kelas 2.\nBatas lapor tgl 3.\n\nBalas *1* untuk melanjutkan.");
+        Http::assertSent(fn ($r) => $r['target'] === '628000000031' && $r['message'] === "Assalamualaikum 🙏 Laporan bulanan Desember 2026 kelompok *Sebagian* sudah masuk 1 jenjang, terima kasih.\nYang belum: Kelas 1, Kelas 2.\nBatas lapor tgl 3.\n\nBalas *1* untuk melanjutkan.");
 
         Carbon::setTestNow(Carbon::parse('2027-01-04 01:00:00', 'UTC'));
         $this->artisan('laporan:ingatkan')->assertSuccessful();
         Http::assertSentCount(2);
         Http::assertSent(fn ($r) => str_contains($r['message'], "Kelas 2.\n\nBalas *1*"));
+    }
+
+    public function test_yang_sudah_lapor_munaqosah_diakui_dulu_sebelum_ditagih_bulanan(): void
+    {
+        Http::fake(['https://wa.example.test/api/send' => Http::response(['success' => true])]);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Setting::set(Setting::PENGINGAT_AKTIF, '1');
+        $jenjang = array_keys(LaporanMunaqosah::JENJANG);
+        foreach ([[$this->kelompok('Lengkap', '628000000041'), $jenjang], [$this->kelompok('Separuh', '628000000042'), array_slice($jenjang, 0, 3)]] as [$k, $daftar]) {
+            foreach ($daftar as $j) {
+                LaporanMunaqosah::create(['kelompok_id' => $k->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => $j,
+                    'peserta' => 1, 'lulus' => 1, 'mengulang' => 0, 'tidak_hadir' => 0]);
+            }
+        }
+
+        $this->artisan('laporan:ingatkan')->assertSuccessful();
+        Http::assertSent(fn ($r) => $r['message'] === "Assalamualaikum 🙏 Hasil munaqosah sudah kami terima, terima kasih.\n\n*Laporan bulanan* Desember 2026 kelompok *Lengkap* belum masuk. Batas lapor tgl 3. Balas *1* untuk mulai.");
+        Http::assertSent(fn ($r) => str_contains($r['message'], 'sudah kami terima 3 dari 7 jenjang, terima kasih.'));
+
+        Setting::set(Setting::PENGINGAT_TEKS_AKHIR, 'Akhir: {kelompok}');
+        Carbon::setTestNow(Carbon::parse('2027-01-04 01:00:00', 'UTC'));
+        $this->artisan('laporan:ingatkan')->assertSuccessful();
+        Http::assertSent(fn ($r) => $r['message'] === "Hasil munaqosah sudah kami terima, terima kasih.\n\nAkhir: Lengkap");
     }
 
     public function test_mode_uji_mengirim_sekali_per_kelompok_hanya_ke_nomor_uji(): void

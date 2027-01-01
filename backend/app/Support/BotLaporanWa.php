@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Console\Commands\IngatkanLaporan;
 use App\Models\Jamaah;
 use App\Models\Kelompok;
 use App\Models\KoordinatorWa;
@@ -15,6 +16,9 @@ use Illuminate\Support\Facades\Cache;
 class BotLaporanWa
 {
     public const MUNAQOSAH = 'munaq(?:osyah|osah|asah|osoh)';
+
+    /** "La niki pak udah laporan", "laporan sampun masuk". */
+    private const SUDAH_LAPOR = '/\b(?:sudah|sdh|udah|udh|dah|uwis|wis|sampun|mpun)\b.*\b(?:me|di)?lapor(?:an|kan)?\b|\b(?:me|di)?lapor(?:an|kan)?\b.*\b(?:sudah|sdh|udah|udh|dah|uwis|wis|sampun|mpun)\b/s';
 
     private const ISIAN = [
         1 => ['guru_nama', 'Guru'],
@@ -81,6 +85,14 @@ class BotLaporanWa
 
             return Kelompok::findMany($daftar->pluck('kelompok_id'))->map(fn ($k) => $this->munaqosah->rekap($k))->implode("\n\n")
                 ."\n\nMelengkapi atau membetulkan: ketik *menu*, lalu pilih *4*.";
+        }
+
+        // Merasa sudah lapor: jawab dengan keadaannya. Di tengah isian kalimat ini bisa jadi jawaban, jangan dicegat.
+        if (! in_array($sesi['langkah'] ?? '', ['isian', 'ringkasan', 'timpa', 'mq', 'mq_ringkasan'], true)
+            && preg_match(self::SUDAH_LAPOR, $perintah)) {
+            Cache::forget($kunci); // supaya *1* di balasan ini selalu berarti lapor bulanan
+
+            return $this->statusLapor(Kelompok::findMany($daftar->pluck('kelompok_id')));
         }
 
         $koordinator = $daftar->firstWhere('id', $sesi['koordinator'] ?? null);
@@ -173,6 +185,49 @@ class BotLaporanWa
         Cache::put($kunci, $sesi, 86400);
 
         return $balasan;
+    }
+
+    private function statusLapor(Collection $kelompok): string
+    {
+        $bulan = now(config('app.zona_lokal'))->startOfMonth()->subMonth();
+        $semua = count(LaporanMunaqosah::JENJANG);
+        $tagih = $tagihMunaqosah = $adaMunaqosah = false;
+        $bagian = [];
+        foreach ($kelompok as $k) {
+            $k->setRelation('laporanBulanan', $this->laporan($k, $bulan)->values());
+            $bulanan = $k->laporanBulanan->count();
+            $kurang = $bulanan ? IngatkanLaporan::kurang($k, $bulan) : [];
+            $tagih = $tagih || ! $bulanan || $kurang;
+            $baris = ["📋 *{$k->nama}*"];
+            $munaqosah = RekapMunaqosah::jenjangMasuk($k->id, $bulan);
+            if ($munaqosah || in_array($bulan->month, [6, 12], true)) {
+                $adaMunaqosah = true;
+                $tagihMunaqosah = $tagihMunaqosah || $munaqosah < $semua;
+                $baris[] = match (true) {
+                    $munaqosah >= $semua => '✅ Hasil munaqosah: sudah lengkap',
+                    $munaqosah > 0 => "⏳ Hasil munaqosah: baru {$munaqosah} dari {$semua} jenjang",
+                    default => '❌ Hasil munaqosah: belum masuk',
+                };
+            }
+            $baris[] = match (true) {
+                ! $bulanan => "❌ Laporan bulanan {$this->namaBulan($bulan)}: belum masuk",
+                $kurang !== [] => "⏳ Laporan bulanan {$this->namaBulan($bulan)}: masuk {$bulanan} jenjang, belum ".implode(', ', $kurang),
+                default => "✅ Laporan bulanan {$this->namaBulan($bulan)}: sudah masuk {$bulanan} jenjang",
+            };
+            $bagian[] = implode("\n", $baris);
+        }
+
+        if (! $tagih && ! $tagihMunaqosah) {
+            return implode("\n\n", $bagian)."\n\nTerima kasih 🙏 Ketik *menu* untuk pilihan lain.";
+        }
+
+        return implode("\n\n", $bagian)."\n\n"
+            .($adaMunaqosah ? "Laporan bulanan dan hasil munaqosah dilaporkan terpisah 🙏\n\n" : '')
+            .match (true) {
+                $kelompok->count() > 1 => 'Ketik *menu* untuk melapor.',
+                $tagih => 'Balas *1* untuk mengisi laporan bulanan.',
+                default => 'Balas *4* untuk mengisi hasil munaqosah.',
+            };
     }
 
     private function pilihanKelompok(Collection $daftar): string
