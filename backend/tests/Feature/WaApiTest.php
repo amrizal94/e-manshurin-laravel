@@ -145,7 +145,7 @@ class WaApiTest extends TestCase
         Setting::set(Setting::BOT_WA_AKTIF, '1');
         Http::fake(['*/api/send' => Http::response(['success' => true])]);
         $this->kelompok->forceFill(['kode_daftar' => 'ABCDEF'])->save();
-        $this->kirimWebhook($this->payloadIzin('ABCDEF'))->assertOk()->assertJson(['message' => self::BANTUAN]);
+        $this->kirimWebhook($this->payloadIzin('JUMLAH'))->assertOk()->assertJson(['message' => self::BANTUAN]);
         $this->kelompok->forceFill(['kode_daftar' => '123456'])->save();
         $this->kirimWebhook($this->payloadIzin('123456'))->assertOk()->assertJson(['message' => 'Kirim panduan format']);
         $this->assertDatabaseCount('koordinator_was', 0);

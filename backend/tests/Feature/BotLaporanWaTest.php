@@ -106,7 +106,7 @@ class BotLaporanWaTest extends TestCase
         $this->kirim('2');
         $this->travel(31)->minutes();
         $this->assertSame($pilihan, $this->kirim('4'));
-        foreach (['2', '4', '1', '2', '5', '4', '1', '0', 'Catatan', 'ya'] as $jawaban) {
+        foreach (['2', '4', '1', '2', '5', '4', '1', 'Catatan', 'ya'] as $jawaban) {
             $this->kirim($jawaban);
         }
         $this->assertDatabaseCount('laporan_munaqosahs', 1);
@@ -302,19 +302,17 @@ class BotLaporanWaTest extends TestCase
         $this->koordinator();
 
         $this->assertStringContainsString('4. Lapor hasil munaqosah', $this->kirim('menu'));
-        $this->assertStringContainsString('[1/7] Laporan hasil munaqosah *Semester*', $this->kirim('4'));
+        $this->assertStringContainsString('[1/6] Laporan hasil munaqosah *Semester*', $this->kirim('4'));
         $this->assertStringContainsString('Balas 1 atau 2.', $this->kirim('3'));
-        $this->assertStringContainsString('[2/7] Pilih *jenjang* (1 PAUD-TK, 2 Kelas 1', $this->kirim('1'));
-        $this->assertStringContainsString('[3/7] Jumlah peserta munaqosah *Kelas 1*?', $this->kirim('2'));
-        $this->assertStringContainsString('[4/7]', $this->kirim('5'));
+        $this->assertStringContainsString('[2/6] Pilih *jenjang* (1 PAUD-TK, 2 Kelas 1', $this->kirim('1'));
+        $this->assertStringContainsString('[3/6] Jumlah peserta munaqosah *Kelas 1*?', $this->kirim('2'));
+        $this->assertStringContainsString('[4/6]', $this->kirim('5'));
         $this->assertStringContainsString('Tidak boleh lebih dari 5.', $this->kirim('6'));
-        $this->assertStringContainsString('[5/7]', $this->kirim('4'));
-        $this->assertStringContainsString('[6/7]', $this->kirim('1'));
-        $this->assertStringContainsString('Maaf, jumlah tidak cocok: 4 lulus + 1 mengulang + 1 tidak hadir = 6 (peserta: 5). [6/7]', $this->kirim('1'));
-        $this->assertStringContainsString('[7/7]', $this->kirim('0'));
+        $this->assertStringContainsString('[5/6]', $this->kirim('4'));
+        $this->assertStringContainsString('[6/6]', $this->kirim('1'));
         $ringkasan = $this->kirim('Fatih hafalan perlu dibimbing');
-        $this->assertStringContainsString('3 Peserta 5 · 4 Lulus 4 · 5 Mengulang 1 · 6 Tidak hadir 0', $ringkasan);
-        $this->assertStringContainsString('[2/7]', $this->kirim('ubah 2'));
+        $this->assertStringContainsString('3 Peserta 5 · 4 Lulus 4 · 5 Mengulang 1 · 6 Tidak hadir 0 (otomatis)', $ringkasan);
+        $this->assertStringContainsString('[2/6]', $this->kirim('ubah 2'));
         $this->assertStringContainsString('2 Kelas 2', $this->kirim('3'));
         $this->assertDatabaseCount('laporan_munaqosahs', 0);
 
@@ -349,7 +347,8 @@ class BotLaporanWaTest extends TestCase
             $this->kirim($pesan);
         }
         $this->assertSame($harapan, $this->kirim('rekap hasil munaqosyah'));
-        $this->assertStringContainsString('[4/7]', $this->kirim('5'));
+        $this->assertStringContainsString('[4/6]', $this->kirim('5'));
+        $this->assertStringContainsString('BELUM TERSIMPAN', $this->kirim('menu'));
         $this->kirim('menu');
         $this->kirim('1');
         $this->assertStringContainsString('Munaqosah Kelompok Uji', $this->kirim('rekap'));
@@ -367,17 +366,17 @@ class BotLaporanWaTest extends TestCase
         $this->kirim('menu');
         $this->assertSame("Mau revisi yang mana?\n1. Laporan bulanan\n2. Hasil munaqosah\n\nBalas angka 1 atau 2.", $this->kirim('2'));
         $this->assertStringContainsString('Balas dengan angka 1 atau 2.', $this->kirim('7'));
-        $this->assertStringContainsString('[1/7]', $this->kirim('2'));
+        $this->assertStringContainsString('[1/6]', $this->kirim('2'));
         $this->kirim('1');
         $tampil = $this->kirim('5');
+        $this->assertStringNotContainsString('(otomatis)', $tampil);
         $this->assertStringContainsString('3 Peserta 6 · 4 Lulus 6 · 5 Mengulang 0 · 6 Tidak hadir 0', $tampil);
         $this->assertStringContainsString('Laporan ini sudah tersimpan. Kalau sudah benar, ketik *menu*.', $tampil);
         $this->assertStringNotContainsString('Balas *ya*', $tampil.$this->kirim('halo'));
 
-        $this->assertStringContainsString('[4/7]', $this->kirim('ubah 4'));
+        $this->assertStringContainsString('[4/6]', $this->kirim('ubah 4'));
         $this->kirim('5');
-        $this->kirim('0');
-        $ringkasan = $this->kirim('1');
+        $ringkasan = $this->kirim('0');
         $this->assertStringContainsString('4 Lulus 5 · 5 Mengulang 0 · 6 Tidak hadir 1', $ringkasan);
         $this->assertStringContainsString('7 Catatan: Catatan lama', $ringkasan);
         $this->assertStringContainsString('tersimpan', $this->kirim('ya'));
@@ -385,19 +384,20 @@ class BotLaporanWaTest extends TestCase
 
         // Ganti jenjang dari laporan tersimpan membuka laporan jenjang itu, angkanya tidak tersalin.
         $this->kirim('5');
-        $this->assertStringContainsString('[2/7]', $this->kirim('ubah 2'));
+        $this->assertStringContainsString('[2/6]', $this->kirim('ubah 2'));
         $this->assertStringContainsString('3 Peserta 3 · 4 Lulus 3', $this->kirim('6'));
         $this->kirim('ubah 2');
-        $this->assertStringContainsString('[3/7] Jumlah peserta munaqosah *Kelas 6*?', $this->kirim('7'));
+        $this->assertStringContainsString('[3/6] Jumlah peserta munaqosah *Kelas 6*?', $this->kirim('7'));
         $this->assertDatabaseCount('laporan_munaqosahs', 2);
 
         // Isian baru yang dipindah ke jenjang yang sudah dilapor: diperingatkan sebelum menimpa.
-        foreach (['2', '2', '0', '0', '-'] as $pesan) {
+        foreach (['2', '2', '0', '-'] as $pesan) {
             $this->kirim($pesan);
         }
         $this->kirim('ubah 2');
         $this->assertStringStartsWith('⚠️ Kelas 5 Semester 1 sudah pernah dilapor. Balas *ya* = laporan lama diganti.', $this->kirim('6'));
 
+        $this->assertStringContainsString('BELUM TERSIMPAN', $this->kirim('menu'));
         $this->kirim('menu');
         $this->kirim('2');
         $this->assertStringContainsString('Laporan bulan apa?', $this->kirim('1'));
@@ -420,8 +420,8 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('Hasil munaqosah PAUD-TK belum dilaporkan. Balas *munaqosah*', $hasil);
         $this->assertStringEndsWith('Balas angkanya untuk lanjut, atau *menu*.', $hasil);
 
-        $this->assertStringStartsWith('[3/7] Jumlah peserta munaqosah *PAUD-TK*?', $this->kirim('Munaqosah'));
-        foreach (['5', '2', '3', '0', '-'] as $jawaban) {
+        $this->assertStringStartsWith('[3/6] Jumlah peserta munaqosah *PAUD-TK*?', $this->kirim('Munaqosah'));
+        foreach (['5', '2', '3', '-'] as $jawaban) {
             $this->kirim($jawaban);
         }
         $this->assertStringContainsString('PAUD-TK Semester 1', $this->kirim('ya'));
@@ -436,7 +436,7 @@ class BotLaporanWaTest extends TestCase
         $this->kirim('1');
         $this->kirim('ya');
         $this->assertStringNotContainsString('belum dilaporkan', $this->isiPaud());
-        $this->assertStringStartsWith('[1/7]', $this->kirim('munaqosah'));
+        $this->assertStringStartsWith('[1/6]', $this->kirim('munaqosah'));
     }
 
     public function test_bulan_biasa_dan_jenjang_remaja_tidak_diingatkan_munaqosah(): void
@@ -471,13 +471,14 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('*PAUD-TK*', $this->kirim('1 PAUD - TK'));
         $this->assertSame('caberawit_1', BotLaporanWa::pilihan(\App\Models\Jamaah::JENJANG, '2. Caberawit'));
         $this->assertNull(BotLaporanWa::pilihan(\App\Models\Jamaah::JENJANG, '2 1'));
-        foreach (['5', '2', '3', '0', 'kehadiran'] as $jawaban) {
+        foreach (['5', '2', '3', 'kehadiran'] as $jawaban) {
             $this->kirim($jawaban);
         }
-        $this->assertStringContainsString('[7/7]', $this->kirim('7'));
+        $this->assertStringContainsString('[6/6]', $this->kirim('7'));
         $this->assertStringContainsString('7 Catatan: alat tulis', $this->kirim('alat tulis'));
         $this->assertStringContainsString('Belum terbaca', $this->kirim('8'));
 
+        $this->kirim('batal');
         $this->assertStringContainsString('*Caberawit Kelas 1*', $this->ulangJenjang('2 Kelas 1'));
         foreach (['Pengajar Uji', '5', '4', '4', '90', '80', '4', '2', '1', '-', '-'] as $jawaban) {
             $this->kirim($jawaban);
@@ -553,6 +554,44 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('[2/11] Jumlah santri', $this->kirim('Pengajar Uji'));
     }
 
+    public function test_menu_kedua_sesudah_jeda_lama_diperingatkan_lagi(): void
+    {
+        $this->koordinator();
+        foreach (['menu', '4', '1', '2', '7'] as $pesan) {
+            $this->kirim($pesan);
+        }
+        $this->assertStringContainsString('BELUM TERSIMPAN', $this->kirim('menu'));
+        $this->travel(40)->minutes();
+        $this->assertStringContainsString('BELUM TERSIMPAN', $this->kirim('menu'));
+        $this->assertStringContainsString('Balas angka:', $this->kirim('menu'));
+    }
+
+    /** Percakapan nyata 1 Jan 2027: enam kelas hilang karena ringkasan dibalas "Menu". */
+    public function test_ringkasan_dibalas_menu_lalu_ya_tetap_tersimpan(): void
+    {
+        $this->koordinator();
+        foreach (['menu', '4', '1', 'Kelas 1', '4 anak', '5', '3', '1', 'Yg mengulang baru ikut ngaji', 'Menu', 'ya'] as $pesan) {
+            $this->kirim($pesan);
+        }
+        $this->assertDatabaseHas('laporan_munaqosahs', ['jenjang' => 'caberawit_1', 'peserta' => 4, 'lulus' => 3, 'mengulang' => 1, 'tidak_hadir' => 0]);
+    }
+
+    public function test_kode_huruf_semua_tanpa_kata_daftar_diterima(): void
+    {
+        KoordinatorWa::query()->delete();
+        $this->kelompok->forceFill(['kode_daftar' => 'XUHLZK', 'kode_daftar_kedaluwarsa_at' => now()->addDay()])->save();
+        $this->assertStringContainsString('terdaftar sebagai koordinator', $this->kirim('xuhlzk'));
+        $this->assertDatabaseCount('koordinator_was', 1);
+    }
+
+    public function test_pilihan_jenjang_dengan_nama_tanpa_angka(): void
+    {
+        foreach (['Kelas 1', 'caberawit kelas 1', '2'] as $teks) {
+            $this->assertSame('caberawit_1', BotLaporanWa::pilihan(\App\Models\Jamaah::JENJANG, $teks));
+        }
+        $this->assertNull(BotLaporanWa::pilihan(\App\Models\Jamaah::JENJANG, 'Kelas 1-2'));
+    }
+
     public function test_daftar_memeriksa_kode_kedaluwarsa_dan_nomor_duplikat(): void
     {
         $this->kelompok->forceFill(['kode_daftar' => 'UJIABC', 'kode_daftar_kedaluwarsa_at' => now()->subSecond()])->save();
@@ -592,17 +631,95 @@ class BotLaporanWaTest extends TestCase
     {
         $this->koordinator();
         $this->mulaiLapor();
+        $this->travel(30)->minutes();
+        $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('Guru'));
+        $this->mulaiLapor();
         $this->travel(29)->minutes();
         $this->assertStringContainsString('[2/11] Jumlah santri', $this->kirim('Pengajar Uji'));
         $this->travel(29)->minutes();
         $this->assertStringContainsString('[3/11] Berapa kali pertemuan', $this->kirim('5'));
         $this->travel(30)->minutes();
+        $this->assertStringContainsString('[3/11]', $this->kirim('5'));
+        $this->travel(25)->hours();
         $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('5'));
 
         $this->mulaiLapor();
         $this->assertSame('Sesi dibatalkan. Ketik *menu* untuk mulai.', $this->kirim('batal'));
         $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('Pengajar Uji'));
         $this->assertDatabaseCount('laporan_bulanans', 0);
+    }
+
+    public function test_isian_bulanan_dilanjutkan_dan_menu_tidak_langsung_membuang(): void
+    {
+        $this->koordinator();
+        $this->mulaiLapor();
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('belum ada'));
+        $tanya = $this->kirim('Guru Uji');
+        $this->assertStringEndsWith($tanya, $this->kirim('menu'));
+        $this->travel(29)->minutes();
+        $this->kirim('rekap munaqosah');
+        $this->travel(2)->minutes();
+        $this->assertSame("📝 Isian *PAUD-TK* (Kelompok Uji) belum tersimpan, kita lanjutkan ya.\n\n".$tanya, $this->kirim('1'));
+        foreach (['2 sampai 3 anak', 'tidak ada', '5 anak anak'] as $salah) {
+            $this->assertStringStartsWith('Belum terbaca', $this->kirim($salah));
+        }
+        foreach (['5 santri', '20 pertemuan', '4,5 orang', 'BLM ADA.', 'kosong', 'belum ada', '2 anak', '1', 'ga ada', 'tdk ada'] as $isi) {
+            $ringkasan = $this->kirim($isi);
+        }
+        $this->assertStringContainsString('3 Pertemuan: 20', $ringkasan);
+        $this->assertStringContainsString('5 Materi: -', $ringkasan);
+        $this->assertStringContainsString('Laporan *PAUD-TK* BELUM TERSIMPAN', $this->kirim('menu'));
+        $this->travel(20)->hours();
+        $this->assertStringContainsString('tersimpan', $this->kirim('ya'));
+        $this->assertDatabaseHas('laporan_bulanans', ['jumlah_santri' => 5, 'uraian' => '', 'tindak_lanjut' => '']);
+
+        foreach (['menu', '2', '1', 'paud-tk', 'ubah 1', '.'] as $isi) {
+            $hasil = $this->kirim($isi);
+        }
+        $this->assertStringContainsString('Guru Uji', $hasil);
+        $this->assertStringContainsString('1. Lapor bulanan', $this->kirim('menu'));
+    }
+
+    public function test_menu_dua_kali_berturut_turut_baru_ganti_kelompok(): void
+    {
+        $this->duaKelompok();
+        foreach (['menu', '2', 'laporan hasil munaqosah', '1', 'Kelas 1', '5 siswa'] as $isi) {
+            $this->kirim($isi);
+        }
+        $this->assertStringContainsString('Isian *Kelas 1* BELUM TERSIMPAN', $this->kirim('menu'));
+        $this->kirim('rekap munaqosah');
+        $this->assertStringContainsString('[4/6]', $this->kirim('menu'));
+        $this->assertStringStartsWith('Pilih kelompok:', $this->kirim('menu'));
+        $this->assertDatabaseCount('laporan_munaqosahs', 0);
+    }
+
+    public function test_koreksi_peserta_dan_tidak_hadir_otomatis(): void
+    {
+        $this->koordinator();
+        $this->kirim('laporan munaqosah');
+        $this->kirim('1');
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('Kelas 1-2'));
+        $this->assertStringContainsString('balas 0.', $this->kirim('Kelas 1'));
+        $this->kirim('3 anak');
+        $this->assertStringContainsString('balas *ubah 3*', $this->kirim('4'));
+        $this->assertStringStartsWith('[3/6]', $this->kirim('ubah 3'));
+        $this->kirim('8');
+        $this->kirim('3');
+        $this->assertStringStartsWith('[4/6]', $this->kirim('ubah 4'));
+        $this->kirim('4 orang');
+        $this->assertStringStartsWith('[6/6]', $this->kirim('1 murid'));
+        $hasil = $this->kirim('Gak ada.');
+        $this->assertStringContainsString('6 Tidak hadir 3 (otomatis)', $hasil);
+        $this->assertStringContainsString('7 Catatan: -', $hasil);
+        $this->assertStringContainsString("mengulang.\n\n[3/6]", $this->kirim('ubah 6'));
+        $this->kirim('6');
+        $this->kirim('4');
+        $this->assertStringContainsString('6 Tidak hadir 1 (otomatis)', $this->kirim('1'));
+        $this->assertStringContainsString('BELUM TERSIMPAN', $this->kirim('menu'));
+        $this->assertStringContainsString('tersimpan', $this->kirim('ya'));
+        $this->kirim('paud-tk');
+        $this->assertStringStartsWith('[6/6]', $this->kirim('0'));
+        $this->assertStringContainsString('3 Peserta 0 · 4 Lulus 0 · 5 Mengulang 0 · 6 Tidak hadir 0 (otomatis)', $this->kirim('-'));
     }
 
     private function cekUbah(): void
@@ -640,8 +757,8 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringContainsString('Desember 2026', $this->kirim('rekap kelompok saya'));
         foreach (['munaqosah' => 'semester 1', 'lapor munaqosah' => 'semester 2', 'lapor hasil munaqosah' => 'smt 1'] as $kata => $semester) {
             $this->kirim('batal');
-            $this->assertStringContainsString('[1/7]', $this->kirim($kata));
-            $this->assertStringContainsString('[2/7]', $this->kirim($semester));
+            $this->assertStringContainsString('[1/6]', $this->kirim($kata));
+            $this->assertStringContainsString('[2/6]', $this->kirim($semester));
         }
         cache()->put('wa:laporan:'.hash_hmac('sha256', self::NOMOR, config('app.key')), [
             'koordinator' => KoordinatorWa::sole()->id, 'langkah' => 'lanjut', 'bulan' => '2026-12',
@@ -665,11 +782,11 @@ class BotLaporanWaTest extends TestCase
             $this->kirim($pesan);
         }
         $this->assertStringEndsWith($selesai, $this->kirim('ya'));
-        $this->assertStringContainsString('[1/7]', $this->kirim('4'));
+        $this->assertStringContainsString('[1/6]', $this->kirim('4'));
         $this->kirim('semester 2');
         foreach (range(1, 7) as $angka) {
-            $this->assertStringContainsString('[3/7]', $this->kirim((string) $angka));
-            foreach (['0', '0', '0', '0', '-', 'ya'] as $pesan) {
+            $this->assertStringContainsString('[3/6]', $this->kirim((string) $angka));
+            foreach (['0', '-', 'ya'] as $pesan) {
                 $hasil = $this->kirim($pesan);
             }
         }

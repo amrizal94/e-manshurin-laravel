@@ -160,10 +160,12 @@ class WaController extends Controller
                 $balasan = Materi::teks((int) $pesan);
             } elseif ($botAktif && strtolower($pesan) === 'kode') {
                 $balasan = self::TANPA_KODE;
-            } elseif ($botAktif && preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.BotLaporanWa::MUNAQOSAH.'$/iD', $pesan)) {
+            } elseif ($botAktif && preg_match('/^(?:lapor(?:an)?\s+(?:hasil\s+)?)?'.BotLaporanWa::MUNAQOSAH.'$/iD', $pesan)) {
                 $balasan = "Mau melapor hasil munaqosah? Daftar dulu dengan kode dari pengurus desa, contoh: *daftar AB23CD*.\n"
                     .'Kalau mencari materi atau soal, ketik *materi*.';
-            } elseif ($botAktif && preg_match('/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/D', $pesan)) {
+            } elseif ($botAktif && (preg_match('/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{6}$/D', $pesan)
+                // Kode huruf semua bisa juga kata biasa: hanya bila memang kode suatu kelompok.
+                || (preg_match('/^[A-Za-z]{6}$/D', $pesan) && Kelompok::where('kode_daftar', strtoupper($pesan))->exists()))) {
                 $balasan = $this->daftarKoordinator($nomor, strtoupper($pesan));
             } elseif ($botAktif && preg_match('/^(lapor|laporan|menu)$/iD', $pesan)) {
                 $balasan = self::BELUM_TERDAFTAR;

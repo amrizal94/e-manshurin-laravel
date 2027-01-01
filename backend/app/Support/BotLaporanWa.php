@@ -64,19 +64,58 @@ class BotLaporanWa
             return 'Sesi dibatalkan. Ketik *menu* untuk mulai.';
         }
 
+        $sekarang = now()->timestamp;
+        $jeda = $sekarang - ($sesi['waktu'] ?? $sekarang);
+        $berubah = ! empty($sesi['berubah']) && in_array($sesi['langkah'], ['isian', 'ringkasan', 'mq', 'mq_ringkasan'], true);
+        if ($jeda >= 86400 || (! $berubah && $jeda >= 1800)) {
+            $sesi = [];
+        }
+        $menuKedua = $jeda < 1800 && ! empty($sesi['konfirmasi_menu']);
+        unset($sesi['konfirmasi_menu']);
+
         // Cek mandiri: semua kelompok nomor ini sekaligus, isian yang sedang berjalan tidak terganggu.
         if (preg_match('/^rekap\s+(?:hasil\s+)?'.self::MUNAQOSAH.'$/D', $perintah)) {
+            if ($sesi) {
+                Cache::put($kunci, $sesi, 86400 - $jeda);
+            }
+
             return Kelompok::findMany($daftar->pluck('kelompok_id'))->map(fn ($k) => $this->munaqosah->rekap($k))->implode("\n\n")
                 ."\n\nMelengkapi atau membetulkan: ketik *menu*, lalu pilih *4*.";
         }
 
         $koordinator = $daftar->firstWhere('id', $sesi['koordinator'] ?? null);
+        $sesi['waktu'] = $sekarang;
+        if ($koordinator && $berubah) {
+            $ringkasan = in_array($sesi['langkah'], ['ringkasan', 'mq_ringkasan'], true);
+            $peringatan = $perintah === 'menu' && ! $menuKedua;
+            if ($peringatan || ($jeda >= 1800 && $perintah !== 'menu' && ! ($ringkasan && $perintah === 'ya'))) {
+                $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
+                $jenjang = str_starts_with($sesi['langkah'], 'mq')
+                    ? LaporanMunaqosah::JENJANG[$sesi['mq']['data']['jenjang']]
+                    : Jamaah::JENJANG[$sesi['jenjang']];
+                $sesi['konfirmasi_menu'] = $peringatan;
+                Cache::put($kunci, $sesi, 86400);
+                if ($peringatan && $ringkasan) {
+                    return "⚠️ Laporan *{$jenjang}* BELUM TERSIMPAN.\nKalau isian ini mau dibuang, ketik *menu* sekali lagi.\n\nBalas *ya* untuk menyimpan.";
+                }
+                $lanjut = match ($sesi['langkah']) {
+                    'isian' => $this->pertanyaan($sesi),
+                    'ringkasan' => $this->ringkasan($kelompok, $sesi),
+                    'mq' => $this->munaqosah->pertanyaan($sesi),
+                    'mq_ringkasan' => $this->munaqosah->ringkasan($sesi),
+                };
+
+                return $peringatan
+                    ? "⚠️ Isian *{$jenjang}* BELUM TERSIMPAN.\nKalau mau dibuang, ketik *menu* sekali lagi.\n\nUntuk melanjutkan, jawab:\n{$lanjut}"
+                    : "📝 Isian *{$jenjang}* ({$kelompok->nama}) belum tersimpan, kita lanjutkan ya.\n\n{$lanjut}";
+            }
+        }
         if ($daftar->count() > 1 && ($perintah === 'menu' || ! $koordinator)) {
             $ids = $daftar->pluck('id')->all();
             $memilih = $perintah !== 'menu' && ($sesi['pilihan'] ?? null) === $ids;
             $koordinator = $memilih && ctype_digit($pesan) ? $daftar->get((int) $pesan - 1) : null;
             if (! $koordinator) {
-                Cache::put($kunci, ['pilihan' => $ids], 30 * 60);
+                Cache::put($kunci, ['pilihan' => $ids, 'waktu' => $sekarang], 86400);
                 $pilihan = $this->pilihanKelompok($daftar);
 
                 return $memilih ? $this->galat($pilihan, 'Nomor kelompok tidak valid.') : $pilihan;
@@ -88,9 +127,9 @@ class BotLaporanWa
         $kelompok = Kelompok::findOrFail($koordinator->kelompok_id);
         $sesiBaru = ($sesi['koordinator'] ?? null) !== $koordinator->id;
         if (! $sesiBaru && in_array($sesi['langkah'], ['menu', 'jenjang'], true)
-            && preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah)) {
+            && preg_match('/^(?:lapor(?:an)?\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah)) {
             $balasan = $this->munaqosah->mulai($sesi, $sesi['mq_saran'] ?? null);
-            Cache::put($kunci, $sesi, 30 * 60);
+            Cache::put($kunci, $sesi, 86400);
 
             return $balasan;
         }
@@ -99,7 +138,7 @@ class BotLaporanWa
                 'lapor bulanan' => '1',
                 'revisi laporan' => '2',
                 'rekap', 'rekap kelompok saya' => '3',
-                default => preg_match('/^(?:lapor\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah) ? '4' : $perintah,
+                default => preg_match('/^(?:lapor(?:an)?\s+(?:hasil\s+)?)?'.self::MUNAQOSAH.'$/D', $perintah) ? '4' : $perintah,
             };
         }
         if ($sesiBaru) {
@@ -111,7 +150,7 @@ class BotLaporanWa
         }
 
         if (in_array($sesi['langkah'], ['ringkasan', 'mq_ringkasan'], true) && preg_match('/^(ubah(?:\s+n)?|n)$/D', $perintah)) {
-            Cache::put($kunci, $sesi, 30 * 60);
+            Cache::put($kunci, $sesi, 86400);
 
             return "Nomor isiannya belum ada 🙏\nTulis *ubah* dan nomornya, contoh: *ubah 4*.";
         }
@@ -130,7 +169,8 @@ class BotLaporanWa
             'mq' => $this->munaqosah->isi($kelompok, $sesi, $pesan),
             'mq_ringkasan' => $this->munaqosah->periksa($koordinator, $kelompok, $sesi, $perintah),
         };
-        Cache::put($kunci, $sesi, 30 * 60);
+        $sesi['waktu'] = $sekarang;
+        Cache::put($kunci, $sesi, 86400);
 
         return $balasan;
     }
@@ -189,7 +229,7 @@ class BotLaporanWa
 
     private function pilihRevisi(array &$sesi, string $pesan): string
     {
-        if ($pesan === '2' || preg_match('/^(?:lapor\s+)?(?:hasil\s+)?'.self::MUNAQOSAH.'$/D', $pesan)) {
+        if ($pesan === '2' || preg_match('/^(?:lapor(?:an)?\s+)?(?:hasil\s+)?'.self::MUNAQOSAH.'$/D', $pesan)) {
             return $this->munaqosah->mulai($sesi);
         }
         if (! in_array($pesan, ['1', 'bulanan', 'laporan bulanan'], true)) {
@@ -255,6 +295,7 @@ class BotLaporanWa
 
         $sesi['jenjang'] = $jenjang;
         if ($sesi['revisi']) {
+            unset($sesi['berubah']);
             $sesi['data'] = $laporan[$jenjang]->only(array_column($this->isian($sesi), 0));
             $sesi['langkah'] = 'ringkasan';
 
@@ -280,6 +321,7 @@ class BotLaporanWa
 
     private function mulaiIsian(Kelompok $kelompok, array &$sesi): string
     {
+        unset($sesi['berubah']);
         $sesi['langkah'] = 'isian';
         $sesi['nomor'] = 1;
         $sesi['ubah'] = false;
@@ -304,16 +346,16 @@ class BotLaporanWa
                 ? " (usulan sistem: {$usulan['jumlah_santri']} — balas angka itu bila sama)" : ''),
             3 => 'Berapa kali pertemuan terlaksana bulan ini?',
             4 => "Rata-rata santri hadir tiap pertemuan, berapa orang? (tidak boleh lebih dari {$santri})",
-            5 => 'Persen materi tercapai? (0-100, balas - bila belum ada)',
-            6 => 'Nilai rata-rata santri? (0-100, balas - bila belum ada)'.(isset($usulan['nilai_rata'])
+            5 => 'Persen materi tercapai? (0-100, balas *belum ada* bila belum ada)',
+            6 => 'Nilai rata-rata santri? (0-100, balas *belum ada* bila belum ada)'.(isset($usulan['nilai_rata'])
                 ? " [usulan dari aplikasi: {$usulan['nilai_rata']}]" : ''),
-            7 => 'Berapa santri yang tuntas? (balas - bila belum ada)'.(isset($usulan['jumlah_tuntas'])
+            7 => 'Berapa santri yang tuntas? (balas *belum ada* bila belum ada)'.(isset($usulan['jumlah_tuntas'])
                 ? " [usulan: {$usulan['jumlah_tuntas']}]" : ''),
             8 => 'Berapa santri lulus munaqosah?',
             9 => "Kendala utama? Balas angka:\n".collect(LaporanBulanan::KENDALA)
                 ->map(fn ($kendala, $i) => ($i + 1).' '.str_replace(' / ', '/', $kendala))->implode(' · '),
-            10 => 'Uraian singkat kendala/kegiatan? (balas - bila kosong; maks 2000 huruf)',
-            11 => 'Tindak lanjut yang direncanakan? (balas - bila kosong)',
+            10 => 'Uraian singkat kendala/kegiatan? (balas *tidak ada* bila kosong; maks 2000 huruf)',
+            11 => 'Tindak lanjut yang direncanakan? (balas *tidak ada* bila kosong)',
         };
 
         if ($sesi['revisi']) {
@@ -336,6 +378,7 @@ class BotLaporanWa
                 return $this->galat($this->pertanyaan($sesi), $galat);
             }
             $sesi['data'][$kolom] = $nilai;
+            $sesi['berubah'] = true;
         }
 
         $urutan = array_keys($isian);
@@ -351,10 +394,26 @@ class BotLaporanWa
         return $this->ringkasan($kelompok, $sesi);
     }
 
+    public static function tanpaSatuan(string $pesan): string
+    {
+        return preg_replace('/(?<=\d)\s*(?:pertemuan|kali|x|santri|anak|orang|murid|siswa|%|persen)$/iD', '', $pesan);
+    }
+
+    public static function kosong(string $pesan): bool
+    {
+        return $pesan === '-' || preg_match('/^(?:(?:belum|blm|tidak|tdk|gak|ga)\s+ada|kosong)\.?$/iD', $pesan);
+    }
+
     private function validasi(array $sesi, string $pesan): array
     {
         $nomor = $sesi['nomor'];
-        if (in_array($nomor, [5, 6, 7, 10, 11], true) && $pesan === '-') {
+        if ($nomor >= 2 && $nomor <= 8) {
+            $pesan = self::tanpaSatuan($pesan);
+        }
+        if ($nomor === 1 && self::kosong($pesan)) {
+            return [null, 'Isi nama guru.'];
+        }
+        if (in_array($nomor, [5, 6, 7, 10, 11], true) && self::kosong($pesan)) {
             return [null, null];
         }
 
@@ -461,6 +520,13 @@ class BotLaporanWa
     public static function pilihan(array $daftar, string $pesan): ?string
     {
         if (! preg_match('/^(\d{1,2})(?:[\s.):-]+(.*))?$/sD', trim($pesan), $m)) {
+            $rapi = fn (string $teks) => preg_replace('/^caberawit|[^a-z0-9]/', '', strtolower($teks));
+            foreach ($daftar as $kode => $nama) {
+                if ($rapi(trim($pesan)) === $rapi($nama)) {
+                    return $kode;
+                }
+            }
+
             return null;
         }
         $kode = array_keys($daftar)[(int) $m[1] - 1] ?? null;

@@ -17,6 +17,7 @@ class BotMunaqosahWa
     /** @param array{semester: int, jenjang: string, tp: string}|null $saran semester & jenjang yang sudah diketahui */
     public function mulai(array &$sesi, ?array $saran = null): string
     {
+        unset($sesi['berubah']);
         $sesi['langkah'] = 'mq';
         $sesi['mq'] = $saran
             ? ['no' => 3, 'data' => ['semester' => $saran['semester'], 'jenjang' => $saran['jenjang']], 'ubah' => false, 'tp' => $saran['tp']]
@@ -45,33 +46,44 @@ class BotMunaqosahWa
             $d['jenjang'] = $jenjang;
             // Sudah pernah dilapor: tampilkan isinya, cukup ubah nomor yang salah.
             if (! $sesi['mq']['ubah'] && $lama = $this->tersimpan($kelompok, $sesi)) {
+                unset($sesi['berubah']);
                 $d = array_merge($d, $lama->only(['peserta', 'lulus', 'mengulang', 'tidak_hadir', 'catatan']));
                 $sesi['mq']['lama'] = true;
                 $sesi['langkah'] = 'mq_ringkasan';
 
                 return $this->ringkasan($sesi, $kelompok);
             }
-        } elseif ($no <= 6) {
+        } elseif ($no <= 5) {
+            if (preg_match('/^ubah\s*([34])$/iD', $pesan, $m) && (int) $m[1] < $no) {
+                $sesi['mq']['no'] = (int) $m[1];
+
+                return $this->pertanyaan($sesi);
+            }
+            $pesan = BotLaporanWa::tanpaSatuan($pesan);
             if (! ctype_digit($pesan) || strlen($pesan) > 3) {
                 return $this->galat($sesi, 'Balas dengan angka.');
             }
             $n = (int) $pesan;
-            $sisa = $no === 3 ? 999 : $d['peserta'] - ($no >= 5 ? $d['lulus'] : 0) - ($no === 6 ? $d['mengulang'] : 0);
-            if ($no === 6 && $n !== $sisa) {
-                $total = $d['lulus'] + $d['mengulang'] + $n;
-
-                return "Maaf, jumlah tidak cocok: {$d['lulus']} lulus + {$d['mengulang']} mengulang + {$n} tidak hadir = {$total}"
-                    ." (peserta: {$d['peserta']}). ".$this->pertanyaan($sesi);
-            }
+            $sisa = $no === 3 ? 999 : $d['peserta'] - ($no === 5 ? $d['lulus'] : 0);
             if ($n > $sisa) {
-                return $this->galat($sesi, "Tidak boleh lebih dari {$sisa}.");
+                return $this->galat($sesi, "Tidak boleh lebih dari {$sisa}.\nKalau jumlah pesertanya salah, balas *ubah 3*.");
             }
-            $d[[3 => 'peserta', 4 => 'lulus', 5 => 'mengulang', 6 => 'tidak_hadir'][$no]] = $n;
-        } else {
-            $d['catatan'] = $pesan === '-' ? null : mb_substr($pesan, 0, 500);
+            $d[[3 => 'peserta', 4 => 'lulus', 5 => 'mengulang'][$no]] = $n;
+            if ($no === 3 && $n === 0) {
+                $d['lulus'] = $d['mengulang'] = 0;
+                $no = 5;
+            }
+        } elseif ($no === 7) {
+            $d['catatan'] = BotLaporanWa::kosong($pesan) ? null : mb_substr($pesan, 0, 500);
         }
 
-        // Sesudah "ubah N" lanjut berurutan hanya untuk angka 3-6 yang saling bergantung; catatan lama tetap.
+        if ($no >= 3) {
+            $sesi['berubah'] = true;
+        }
+        if ($no === 5 || $no === 6) { // Sesi lama bisa masih menunggu jawaban 6.
+            $d['tidak_hadir'] = $d['peserta'] - $d['lulus'] - $d['mengulang'];
+            $no = 6;
+        }
         if ($no === 7 || ($sesi['mq']['ubah'] && ($no <= 2 || $no === 6))) {
             $sesi['langkah'] = 'mq_ringkasan';
             $timpa = $no <= 2 && $this->tersimpan($kelompok, $sesi)
@@ -89,16 +101,17 @@ class BotMunaqosahWa
         if (preg_match('/^(?:ubah\s*)?([1-7])$/D', $perintah, $m)) {
             $no = (int) $m[1];
             $sesi['langkah'] = 'mq';
-            $sesi['mq']['no'] = $no;
+            $sesi['mq']['no'] = $no === 6 ? 3 : $no;
             $sesi['mq']['ubah'] = true;
             if (isset($sesi['mq']['lama']) && $no <= 2) {
                 // Ganti semester/jenjang = buka laporan lain, bukan menyalin angka laporan ini ke sana.
                 $sesi['mq']['ubah'] = false;
                 $sesi['mq']['data'] = $no === 2 ? ['semester' => $sesi['mq']['data']['semester']] : [];
-                unset($sesi['mq']['lama']);
+                unset($sesi['mq']['lama'], $sesi['berubah']);
             }
 
-            return $this->pertanyaan($sesi);
+            return ($no === 6 ? "Tidak hadir dihitung otomatis dari peserta, lulus, dan mengulang.\n\n" : '')
+                .$this->pertanyaan($sesi);
         }
         if ($perintah !== 'ya' && $this->belumDiubah($sesi)) {
             return "Belum terbaca 🙏\n\n".$this->ringkasan($sesi, $kelompok);
@@ -134,7 +147,8 @@ class BotMunaqosahWa
 
         return "*Ringkasan Hasil Munaqosah*{$nama}\n"
             ."1 Semester {$d['semester']} · 2 ".LaporanMunaqosah::JENJANG[$d['jenjang']]."\n"
-            ."3 Peserta {$d['peserta']} · 4 Lulus {$d['lulus']} · 5 Mengulang {$d['mengulang']} · 6 Tidak hadir {$d['tidak_hadir']}\n"
+            ."3 Peserta {$d['peserta']} · 4 Lulus {$d['lulus']} · 5 Mengulang {$d['mengulang']} · 6 Tidak hadir {$d['tidak_hadir']}"
+            .($this->belumDiubah($sesi) ? '' : ' (otomatis)')."\n"
             .'7 Catatan: '.($d['catatan'] ?? '-')."\n"
             .($this->belumDiubah($sesi)
                 ? "\nLaporan ini sudah tersimpan. Kalau sudah benar, ketik *menu*.\nKalau ada yang salah, balas *ubah* dan nomornya, contoh: *ubah 4*."
@@ -179,21 +193,20 @@ class BotMunaqosahWa
         return implode("\n", $baris);
     }
 
-    private function pertanyaan(array $sesi): string
+    public function pertanyaan(array $sesi): string
     {
         $no = $sesi['mq']['no'];
         $jenjang = LaporanMunaqosah::JENJANG[$sesi['mq']['data']['jenjang'] ?? ''] ?? '';
         $teks = match ($no) {
             1 => 'Laporan hasil munaqosah *Semester* berapa? (1 atau 2)',
             2 => 'Pilih *jenjang* ('.collect(array_values(LaporanMunaqosah::JENJANG))->map(fn ($j, $i) => ($i + 1).' '.$j)->implode(', ').')',
-            3 => "Jumlah peserta munaqosah *{$jenjang}*?\nJika tidak ada peserta, isi 0 untuk keempat angka.",
+            3 => "Jumlah peserta munaqosah *{$jenjang}*?\nJika tidak ada peserta, balas 0.",
             4 => 'Jumlah santri *lulus*?',
             5 => 'Jumlah santri *mengulang*?',
-            6 => 'Jumlah santri *tidak hadir*?',
-            7 => 'Kendala/catatan singkat? (balas - jika tidak ada)',
+            6, 7 => 'Kendala/catatan singkat? (balas *tidak ada* bila kosong)',
         };
 
-        return "[{$no}/7] {$teks}";
+        return '['.min($no, 6)."/6] {$teks}";
     }
 
     private function galat(array $sesi, string $galat): string
