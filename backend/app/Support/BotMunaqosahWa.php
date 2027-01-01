@@ -59,7 +59,7 @@ class BotMunaqosahWa
 
                 return $this->pertanyaan($sesi);
             }
-            $pesan = BotLaporanWa::tanpaSatuan($pesan);
+            $pesan = $no === 3 && BotLaporanWa::nihil($pesan) ? '0' : BotLaporanWa::tanpaSatuan($pesan);
             if (! ctype_digit($pesan) || strlen($pesan) > 3) {
                 return $this->galat($sesi, 'Balas dengan angka.');
             }
@@ -83,6 +83,10 @@ class BotMunaqosahWa
         if ($no === 5 || $no === 6) { // Sesi lama bisa masih menunggu jawaban 6.
             $d['tidak_hadir'] = $d['peserta'] - $d['lulus'] - $d['mengulang'];
             $no = 6;
+            if ($d['peserta'] === 0) { // tidak ada yang perlu dicatat
+                $d['catatan'] ??= null;
+                $no = 7;
+            }
         }
         if ($no === 7 || ($sesi['mq']['ubah'] && ($no <= 2 || $no === 6))) {
             $sesi['langkah'] = 'mq_ringkasan';

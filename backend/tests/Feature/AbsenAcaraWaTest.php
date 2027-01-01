@@ -455,12 +455,12 @@ class AbsenAcaraWaTest extends TestCase
         $this->kirim('Budi Santoso');
         $this->assertStringContainsString('Konfirmasi tercatat', $this->kirim('4'));
         $this->assertStringContainsString('Pilih jenjang', $this->kirim('1'));
-        $this->assertStringContainsString('Nama guru/pengajar', $this->kirim('1'));
-        foreach (['Guru Uji', '12', '4', '10', '-', '-', '-', '-', '1', '-', '-'] as $jawaban) {
+        $this->assertStringContainsString('Jumlah santri', $this->kirim('1'));
+        foreach (['12', 'Guru Uji', '4', '10', '-', '-', '-', '-', '1', '-', '-'] as $jawaban) {
             $balasan = $this->kirim($jawaban);
         }
         $this->assertStringContainsString('ubah 4', $balasan);
-        $this->assertStringContainsString('Jumlah santri', $this->kirim('ubah 2'));
+        $this->assertStringContainsString('Jumlah santri', $this->kirim('ubah 1'));
         $this->assertStringContainsString('Santri: 11', $this->kirim('11'));
         $this->assertDatabaseCount('peserta_acaras', 1);
     }
