@@ -34,6 +34,8 @@ class BotLaporanWa
         11 => ['tindak_lanjut', 'Tindak lanjut'],
     ];
 
+    private const MAKS_PERTEMUAN = 31;
+
     private const BOLEH_DILEWATI = 'Kelas tanpa santri boleh dilewati.';
 
     private const PILIHAN_REVISI = "Mau revisi yang mana?\n1. Laporan bulanan\n2. Hasil munaqosah\n\nBalas angka 1 atau 2.";
@@ -383,6 +385,16 @@ class BotLaporanWa
         $sesi['nomor'] = 1;
         $sesi['ubah'] = false;
         $sesi['data'] = [];
+        // Guru & pertemuan sering sama antar kelas: tawarkan isian kelas yang terakhir dilaporkan bulan itu.
+        $sesi['salin'] = $kelompok->laporanBulanan()->untukBulan($this->bulan($sesi))
+            ->where('jumlah_santri', '>', 0)->where('jenjang', '!=', $sesi['jenjang'])
+            ->latest('updated_at')->latest('id')->first()?->only(['guru_nama', 'pertemuan_terlaksana']) ?? [];
+        if (($sesi['salin']['pertemuan_terlaksana'] ?? 0) > self::MAKS_PERTEMUAN) {
+            unset($sesi['salin']['pertemuan_terlaksana']);
+        }
+        if (! preg_match('/\pL/u', $sesi['salin']['guru_nama'] ?? '')) {
+            unset($sesi['salin']['guru_nama']);
+        }
         $sesi['usulan'] = SimpanLaporanBulanan::usulan($kelompok->id, $sesi['jenjang'], $this->bulan($sesi));
 
         return $this->pertanyaan($sesi);
@@ -401,7 +413,7 @@ class BotLaporanWa
             1 => "Jumlah santri *{$jenjang}*?".(($usulan['jumlah_santri'] ?? 0) > 0
                 ? " (usulan sistem: {$usulan['jumlah_santri']} — balas angka itu bila sama)" : ' (balas *0* bila belum ada santri)'),
             2 => "Nama guru/pengajar *{$jenjang}*?",
-            3 => 'Berapa kali pertemuan terlaksana bulan ini?',
+            3 => "Berapa kali pertemuan *{$jenjang}* selama bulan {$this->namaBulan($this->bulan($sesi))} saja?",
             4 => "Rata-rata santri hadir tiap pertemuan, berapa orang? (tidak boleh lebih dari {$santri})",
             5 => 'Persen materi tercapai? (0-100, balas *belum ada* bila belum ada)',
             6 => 'Nilai rata-rata santri? (0-100, balas *belum ada* bila belum ada)'.(isset($usulan['nilai_rata'])
@@ -418,6 +430,8 @@ class BotLaporanWa
         if ($sesi['revisi']) {
             $nilai = $this->nilaiTampil($sesi['data'][$isian[$nomor][0]] ?? null);
             $teks .= " (sekarang: {$nilai}, balas titik . untuk tetap)";
+        } elseif (isset($sesi['salin'][$isian[$nomor][0]])) {
+            $teks .= " (balas titik *.* bila sama: {$sesi['salin'][$isian[$nomor][0]]})";
         }
 
         return "[{$urutan}/{$total}] {$teks}";
@@ -436,6 +450,9 @@ class BotLaporanWa
         }
 
         if (! ($sesi['revisi'] && $pesan === '.')) {
+            if ($pesan === '.' && isset($sesi['salin'][$kolom])) {
+                $pesan = (string) $sesi['salin'][$kolom];
+            }
             [$nilai, $galat] = $this->validasi($sesi, $pesan);
             if ($galat !== null) {
                 return $this->galat($this->pertanyaan($sesi), $galat);
@@ -497,7 +514,7 @@ class BotLaporanWa
         if ($nomor === 1 || ($nomor >= 3 && $nomor <= 8)) {
             $pesan = self::tanpaSatuan($pesan);
         }
-        if ($nomor === 2 && (self::kosong($pesan) || ctype_digit($pesan))) {
+        if ($nomor === 2 && (self::kosong($pesan) || ! preg_match('/\pL/u', $pesan))) {
             return [null, 'Isi nama guru.'];
         }
         if (in_array($nomor, [5, 6, 7, 10, 11], true) && self::kosong($pesan)) {
@@ -513,6 +530,7 @@ class BotLaporanWa
 
         $maks = match ($nomor) {
             1 => 1000,
+            3 => self::MAKS_PERTEMUAN,
             4, 7, 8 => $sesi['data']['jumlah_santri'],
             9 => 11,
             default => 100,
@@ -522,7 +540,7 @@ class BotLaporanWa
         $format = $desimal ? '/^\d+(?:[.,]\d+)?$/D' : '/^\d+$/D';
         $nilai = str_replace(',', '.', $pesan);
         if (! preg_match($format, $pesan) || $nilai < $min || $nilai > $maks) {
-            return [null, "Balas dengan angka {$min} sampai {$maks}."];
+            return [null, "Balas dengan angka {$min} sampai {$maks}.".($nomor === 3 ? " Hitung pertemuan bulan {$this->namaBulan($this->bulan($sesi))} saja, bukan satu semester." : '')];
         }
 
         return [match (true) {

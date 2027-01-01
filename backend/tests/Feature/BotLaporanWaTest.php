@@ -902,4 +902,32 @@ class BotLaporanWaTest extends TestCase
         $this->assertStringStartsWith('[1/11] Jumlah santri', $this->kirim('5'));
         $this->assertStringStartsWith('[2/11]', $this->kirim('5'));
     }
+
+    public function test_guru_dan_pertemuan_kelas_sebelumnya_cukup_titik(): void
+    {
+        $this->koordinator();
+        $this->mulaiLapor();
+        $tanya = $this->kirim('5');
+        $this->assertStringNotContainsString('titik', $tanya);
+        $this->assertStringContainsString('Isi nama guru.', $this->kirim('.'));
+        $this->kirim('Nia');
+        $galat = $this->kirim('100');
+        $this->assertStringContainsString('angka 0 sampai 31. Hitung pertemuan bulan Desember 2026 saja, bukan satu semester.', $galat);
+        foreach (['24', '4', '90', '80', '4', '2', '1', '-', '-', 'ya', 'menu', '1', '1', '2'] as $pesan) {
+            $this->kirim($pesan);
+        }
+        $this->assertStringEndsWith('(balas titik *.* bila sama: Nia)', $this->kirim('3'));
+        $this->assertStringEndsWith('(balas titik *.* bila sama: 24)', $this->kirim('.'));
+        $this->assertStringNotContainsString('titik', $this->kirim('.'));
+        $this->assertStringContainsString('Belum terbaca', $this->kirim('.'));
+        foreach (['3', '90', '80', '3', '2', '1', '-', '-', 'ya'] as $pesan) {
+            $this->kirim($pesan);
+        }
+        $this->assertDatabaseHas('laporan_bulanans', ['jenjang' => 'caberawit_1', 'guru_nama' => 'Nia', 'pertemuan_terlaksana' => 24]);
+
+        LaporanBulanan::query()->update(['pertemuan_terlaksana' => 100]);
+        $this->kirim('3');
+        $this->kirim('3');
+        $this->assertSame('[3/11] Berapa kali pertemuan *Caberawit Kelas 2* selama bulan Desember 2026 saja?', $this->kirim('.'));
+    }
 }
