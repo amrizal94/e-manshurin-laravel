@@ -6,6 +6,7 @@ use App\Models\Daerah;
 use App\Models\Desa;
 use App\Models\Kelompok;
 use App\Models\LaporanBulanan;
+use App\Models\LaporanMunaqosah;
 use App\Models\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -123,6 +124,36 @@ class IngatkanLaporanTest extends TestCase
         foreach (['628000000011', '628000000012'] as $nomor) {
             Http::assertSent(fn ($request) => $request['target'] === $nomor && $request['type'] === 'text');
         }
+    }
+
+    public function test_lapor_sebagian_diingatkan_mulai_tanggal_kedua_hanya_bila_ada_kelas_kurang(): void
+    {
+        Http::fake(['https://wa.example.test/api/send' => Http::response(['success' => true])]);
+        Setting::set(Setting::BOT_WA_AKTIF, '1');
+        Setting::set(Setting::PENGINGAT_AKTIF, '1');
+        $sebagian = $this->kelompok('Sebagian', '628000000031');
+        $lengkap = $this->kelompok('Lengkap', '628000000032');
+        foreach ([[$sebagian, 'paud_tk', 3], [$sebagian, 'caberawit_2', 2], [$sebagian, 'caberawit_1', 4], [$sebagian, 'caberawit_6', 0],
+            [$lengkap, 'paud_tk', 5], [$lengkap, 'caberawit_6', 0]] as [$k, $jenjang, $peserta]) {
+            LaporanMunaqosah::create(['kelompok_id' => $k->id, 'tahun_pelajaran' => '2026/2027', 'semester' => 1, 'jenjang' => $jenjang,
+                'peserta' => $peserta, 'lulus' => $peserta, 'mengulang' => 0, 'tidak_hadir' => 0]);
+        }
+        $this->lapor($sebagian, '2026-12-01');
+        $this->lapor($lengkap, '2026-12-01');
+
+        $this->artisan('laporan:ingatkan')->assertSuccessful();
+        Http::assertNothingSent();
+
+        Carbon::setTestNow(Carbon::parse('2027-01-03 01:00:00', 'UTC'));
+        $this->artisan('laporan:ingatkan')->assertSuccessful();
+        $this->artisan('laporan:ingatkan')->assertSuccessful();
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($r) => $r['target'] === '628000000031' && $r['message'] === "Assalamualaikum 🙏 Laporan Desember 2026 kelompok *Sebagian* sudah masuk 1 jenjang, terima kasih.\nYang belum: Kelas 1, Kelas 2.\nBatas lapor tgl 3.\n\nBalas *1* untuk melanjutkan.");
+
+        Carbon::setTestNow(Carbon::parse('2027-01-04 01:00:00', 'UTC'));
+        $this->artisan('laporan:ingatkan')->assertSuccessful();
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($r) => str_contains($r['message'], "Kelas 2.\n\nBalas *1*"));
     }
 
     public function test_mode_uji_mengirim_sekali_per_kelompok_hanya_ke_nomor_uji(): void

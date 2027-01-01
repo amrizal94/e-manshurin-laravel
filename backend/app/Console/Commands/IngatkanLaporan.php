@@ -2,12 +2,16 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Jamaah;
 use App\Models\Kegiatan;
 use App\Models\Kelompok;
+use App\Models\LaporanMunaqosah;
 use App\Models\Setting;
 use App\Support\NomorWa;
+use App\Support\SimpanLaporanBulanan;
 use App\Support\WaGateway;
 use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -44,16 +48,29 @@ class IngatkanLaporan extends Command
         $hari = $sekarang->toDateString();
         $template = $setelan[$sekarang->day === max($tanggal) ? Setting::PENGINGAT_TEKS_AKHIR : Setting::PENGINGAT_TEKS];
 
+        $batas = $setelan[Setting::BATAS_LAPOR_TGL];
+        // Yang baru lapor sebagian diingatkan mulai tanggal kedua: di tanggal pertama mereka masih mengisi.
+        $ingatkanSebagian = count($tanggal) === 1 || $sekarang->day !== min($tanggal);
+
         $kelompok = Kelompok::withWhereHas('koordinatorWa')
-            ->whereDoesntHave('laporanBulanan', fn ($query) => $query->untukBulan($bulan))
+            ->with(['laporanBulanan' => fn ($query) => $query->untukBulan($bulan)])
             ->lazyById();
 
         foreach ($kelompok as $grup) {
-            $pesan = strtr($template, [
-                '{kelompok}' => $grup->nama,
-                '{bulan}' => $namaBulan,
-                '{batas}' => $setelan[Setting::BATAS_LAPOR_TGL],
-            ]);
+            if ($grup->laporanBulanan->isEmpty()) {
+                $pesan = strtr($template, [
+                    '{kelompok}' => $grup->nama,
+                    '{bulan}' => $namaBulan,
+                    '{batas}' => $batas,
+                ]);
+            } elseif ($ingatkanSebagian && $kurang = $this->kurang($grup, $bulan)) {
+                $pesan = "Assalamualaikum 🙏 Laporan {$namaBulan} kelompok *{$grup->nama}* sudah masuk {$grup->laporanBulanan->count()} jenjang, terima kasih.\n"
+                    .'Yang belum: '.implode(', ', $kurang).'.'
+                    .($sekarang->day <= (int) $batas ? "\nBatas lapor tgl {$batas}." : '')
+                    ."\n\nBalas *1* untuk melanjutkan.";
+            } else {
+                continue;
+            }
 
             $tujuan = $uji ? ["uji:{$grup->id}" => $nomorUji] : $grup->koordinatorWa->pluck('no_hp', 'id');
             foreach ($tujuan as $penerima => $nomor) {
@@ -74,5 +91,16 @@ class IngatkanLaporan extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /** Jenjang yang diketahui ada santrinya (data jamaah atau peserta munaqosah) tetapi belum dilaporkan bulan ini. */
+    private function kurang(Kelompok $kelompok, Carbon $bulan): array
+    {
+        $ada = Jamaah::where('kelompok_id', $kelompok->id)->where('aktif', true)->whereNotNull('jenjang')->distinct()->pluck('jenjang')
+            ->merge(LaporanMunaqosah::where('kelompok_id', $kelompok->id)->where('peserta', '>', 0)
+                ->where('tahun_pelajaran', SimpanLaporanBulanan::tahunPelajaran($bulan))->pluck('jenjang'))
+            ->diff($kelompok->laporanBulanan->pluck('jenjang'));
+
+        return str_replace('Caberawit ', '', array_values(array_intersect_key(Jamaah::JENJANG, $ada->flip()->all())));
     }
 }
